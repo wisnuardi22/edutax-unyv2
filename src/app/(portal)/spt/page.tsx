@@ -3,11 +3,14 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useDb } from '@/lib/storage/useDb';
-import { emptyManualRows, type SptKind, type SptStatus } from '@/lib/domain/types';
+import { emptyManualRows, emptyOp1770Data, emptyPpn1111Data, type SptDoc, type SptKind, type SptStatus } from '@/lib/domain/types';
 import { canDraftSpt, canSignSpt, explainDeniedSpt, filterVisibleSpts } from '@/lib/auth/access';
 import { buildArticleSummary, buildUnifikasiSummary, totalNetPayable } from '@/lib/domain/sptCalc';
+import { buildPpn1111Summary } from '@/lib/domain/ppn1111';
+import { buildOp1770Summary } from '@/lib/domain/op1770';
 import { printAsPdf } from '@/lib/storage/csv';
-import { Download, Eye, FileCheck2, Pencil, Trash2 } from 'lucide-react';
+import { downloadUnderOverPaymentPdf } from '@/lib/domain/taxPdf';
+import { Download, Eye, FileCheck2, FileText, Pencil, Trash2 } from 'lucide-react';
 
 /**
  * Daftar SPT Masa. Sidebar dan alur ini mengikuti slide 115-119 apa adanya:
@@ -31,13 +34,21 @@ const MONTHS = [
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
 ];
 
+function sptTypeLabel(kind: SptKind): { short: string; full: string } {
+  if (kind === 'PPH_UNIFIKASI') return { short: 'PPh Unifikasi', full: 'SPT Masa PPh Unifikasi' };
+  if (kind === 'PPN_1111') return { short: 'PPN (1111)', full: 'SPT Masa PPN (Formulir 1111)' };
+  if (kind === 'OP_1770') return { short: 'PPh OP (1770)', full: 'SPT Tahunan Orang Pribadi (1770)' };
+  return { short: 'PPh Pasal 21/26 (1721)', full: 'SPT Masa PPh Pasal 21/26 (1721)' };
+}
+
 export default function SptListPage() {
   const router = useRouter();
   const { db, mutate } = useDb();
   const [status, setStatus] = useState<SptStatus>('KONSEP');
   const [wizardOpen, setWizardOpen] = useState(false);
 
-  const entityTin = db.session?.impersonatingTin ?? null;
+  const entityTin = db.session?.impersonatingTin ?? db.session?.personNik ?? null;
+  const isMainAccount = !db.session?.impersonatingTin;
   const rows = useMemo(() => {
     if (!db.session) return [];
     return filterVisibleSpts(db.spts, db.roleAssignments, db.session, db.relatedParties)
@@ -47,17 +58,21 @@ export default function SptListPage() {
   if (!entityTin) {
     return (
       <p className="rounded-card bg-white p-5 text-sm shadow-card">
-        Pilih badan yang Anda wakili di menu Portal Saya sebelum membuat SPT.
+        Silakan login terlebih dahulu sebelum membuat SPT.
       </p>
     );
   }
 
-  const canDraft21 = canDraftSpt(db.roleAssignments, db.session!, 'PPH_21_26', db.relatedParties);
-  const canSign21 = canSignSpt(db.roleAssignments, db.session!, 'PPH_21_26', db.relatedParties);
-  const canDraftUnif = canDraftSpt(db.roleAssignments, db.session!, 'PPH_UNIFIKASI', db.relatedParties);
-  const canSignUnif = canSignSpt(db.roleAssignments, db.session!, 'PPH_UNIFIKASI', db.relatedParties);
-  const canDraftSptRole = canDraft21 || canDraftUnif;
-  const canSignSptRole = canSign21 || canSignUnif;
+  const canDraft21 = !isMainAccount && canDraftSpt(db.roleAssignments, db.session!, 'PPH_21_26', db.relatedParties);
+  const canSign21 = !isMainAccount && canSignSpt(db.roleAssignments, db.session!, 'PPH_21_26', db.relatedParties);
+  const canDraftUnif = !isMainAccount && canDraftSpt(db.roleAssignments, db.session!, 'PPH_UNIFIKASI', db.relatedParties);
+  const canSignUnif = !isMainAccount && canSignSpt(db.roleAssignments, db.session!, 'PPH_UNIFIKASI', db.relatedParties);
+  const canDraftPpn = !isMainAccount && canDraftSpt(db.roleAssignments, db.session!, 'PPN_1111', db.relatedParties);
+  const canSignPpn = !isMainAccount && canSignSpt(db.roleAssignments, db.session!, 'PPN_1111', db.relatedParties);
+  const canDraftOp = canDraftSpt(db.roleAssignments, db.session!, 'OP_1770', db.relatedParties);
+  const canSignOp = canSignSpt(db.roleAssignments, db.session!, 'OP_1770', db.relatedParties);
+  const canDraftSptRole = canDraft21 || canDraftUnif || canDraftPpn || canDraftOp;
+  const canSignSptRole = canSign21 || canSignUnif || canSignPpn || canSignOp;
 
   if (!canDraftSptRole && !canSignSptRole) {
     return (
@@ -74,12 +89,65 @@ export default function SptListPage() {
     });
   }
 
-  /** Klik icon unduh (Download) — "mengunduh formulir induk SPT Masa PPh Pasal 21" (atau Unifikasi). */
+  /** Unduh PDF Status Kurang Bayar / Lebih Bayar untuk jenis SPT apa pun. */
+  function downloadStatusKbLb(s: SptDoc) {
+    const entity = db.entities.find((e) => e.tin === s.entityTin);
+    const wpName = entity?.name ?? db.session?.personName ?? '-';
+    const wpAddr = entity?.address ?? db.mainAccountProfile?.alamat ?? '-';
+    const modelStr = s.model === 'NORMAL' ? 'Normal' : `Pembetulan ke-${s.pembetulanKe}`;
+    const masa = s.kind === 'OP_1770' ? `Tahun Pajak ${s.taxPeriodYear}` : `${MONTHS[s.taxPeriodMonth - 1]} ${s.taxPeriodYear}`;
+
+    if (s.kind === 'PPN_1111') {
+      const sum = buildPpn1111Summary(s, db.taxInvoices, db.taxInvoiceReturns);
+      downloadUnderOverPaymentPdf({
+        sptId: s.id, jenisSpt: sptTypeLabel(s.kind).full, masaPajak: masa, model: modelStr,
+        taxpayerTin: s.entityTin, taxpayerName: wpName, taxpayerAddress: wpAddr, balance: sum.kurangLebihBayar,
+        rincian: [
+          { uraian: 'PPN Keluaran Dipungut Sendiri (Netto Retur)', nilai: `Rp ${sum.ppnKeluaranNetto.toLocaleString('id-ID')}` },
+          { uraian: 'PPN Masukan Dapat Dikreditkan (Netto Retur)', nilai: `Rp ${sum.ppnMasukanKreditNetto.toLocaleString('id-ID')}` },
+        ],
+        tindakLanjut: sum.kurangLebihBayar > 0 ? 'Lunasi via Kode Billing (411211-100)' : sum.kurangLebihBayar < 0 ? 'Kompensasi / Restitusi PPN' : 'Nihil',
+        kodeBilling: s.billing?.kodeBilling, statusSpt: s.status,
+      });
+      return;
+    }
+    if (s.kind === 'OP_1770') {
+      const sum = buildOp1770Summary(s, db.bupots);
+      downloadUnderOverPaymentPdf({
+        sptId: s.id, jenisSpt: sptTypeLabel(s.kind).full, masaPajak: masa, model: modelStr,
+        taxpayerTin: s.entityTin, taxpayerName: wpName, taxpayerAddress: wpAddr, balance: sum.kurangLebihBayar,
+        rincian: [
+          { uraian: 'Penghasilan Neto Total', nilai: `Rp ${sum.jumlahPenghasilanNeto.toLocaleString('id-ID')}` },
+          { uraian: 'PPh Terutang (Pasal 17 UU HPP)', nilai: `Rp ${sum.pphTerutang.toLocaleString('id-ID')}` },
+          { uraian: 'Total Kredit Pajak', nilai: `Rp ${sum.totalKreditPajak.toLocaleString('id-ID')}` },
+        ],
+        tindakLanjut: sum.kurangLebihBayar > 0 ? 'Kurang Bayar PPh Pasal 29' : sum.kurangLebihBayar < 0 ? 'Lebih Bayar PPh Pasal 28A' : 'Nihil',
+        kodeBilling: s.billing?.kodeBilling, statusSpt: s.status,
+      });
+      return;
+    }
+    const bal = s.kind === 'PPH_UNIFIKASI'
+      ? buildUnifikasiSummary(s, db.bupots).grandTotal
+      : buildArticleSummary(s, db.bupots, '21').balance + buildArticleSummary(s, db.bupots, '26').balance;
+    downloadUnderOverPaymentPdf({
+      sptId: s.id, jenisSpt: sptTypeLabel(s.kind).full, masaPajak: masa, model: modelStr,
+      taxpayerTin: s.entityTin, taxpayerName: wpName, taxpayerAddress: wpAddr, balance: bal,
+      rincian: [{ uraian: 'Total Pajak Terutang / Dipotong', nilai: `Rp ${Math.abs(bal).toLocaleString('id-ID')}` }],
+      tindakLanjut: bal > 0 ? 'Lunasi via Kode Billing' : bal < 0 ? 'Dikompensasikan ke Masa Pajak Berikutnya' : 'Nihil',
+      kodeBilling: s.billing?.kodeBilling, statusSpt: s.status,
+    });
+  }
+
+  /** Klik icon unduh (Download) — "mengunduh formulir induk SPT". */
   function downloadInduk(sptId: string) {
     const s = db.spts.find((x) => x.id === sptId);
     if (!s) return;
+    if (s.kind === 'PPN_1111' || s.kind === 'OP_1770') {
+      downloadStatusKbLb(s);
+      return;
+    }
     const entity = db.entities.find((e) => e.tin === s.entityTin);
-    const jenis = s.kind === 'PPH_UNIFIKASI' ? 'PPh Unifikasi' : 'PPh Pasal 21/26';
+    const jenis = sptTypeLabel(s.kind).short;
 
     if (s.kind === 'PPH_UNIFIKASI') {
       const sum = buildUnifikasiSummary(s, db.bupots);
@@ -189,9 +257,9 @@ export default function SptListPage() {
               )}
               {rows.map((s) => (
                 <tr key={s.id}>
-                  <td>{s.kind === 'PPH_UNIFIKASI' ? 'PPh Unifikasi' : 'PPh Pasal 21/26'}</td>
-                  <td>{s.kind === 'PPH_UNIFIKASI' ? 'SPT Masa PPh Unifikasi' : 'SPT Masa PPh Pasal 21/26'}</td>
-                  <td>{MONTHS[s.taxPeriodMonth - 1]} {s.taxPeriodYear}</td>
+                  <td>{sptTypeLabel(s.kind).short}</td>
+                  <td>{sptTypeLabel(s.kind).full}</td>
+                  <td>{s.kind === 'OP_1770' ? `Tahun ${s.taxPeriodYear}` : `${MONTHS[s.taxPeriodMonth - 1]} ${s.taxPeriodYear}`}</td>
                   <td>{s.model === 'NORMAL' ? 'Normal' : `Pembetulan ke-${s.pembetulanKe}`}</td>
                   <td className="flex gap-2">
                     <button
@@ -200,6 +268,13 @@ export default function SptListPage() {
                       onClick={() => router.push(`/spt/${s.id}`)}
                     >
                       {status === 'KONSEP' ? <Pencil size={15} /> : <Eye size={15} />}
+                    </button>
+                    <button
+                      className="text-brand-700 hover:text-brand-900"
+                      title="Unduh PDF Kurang/Lebih Bayar"
+                      onClick={() => downloadStatusKbLb(s)}
+                    >
+                      <FileText size={15} />
                     </button>
                     {status === 'KONSEP' && canDraftSptRole && (
                       <button className="text-bad hover:text-red-800" title="Hapus" onClick={() => removeDraft(s.id)}>
@@ -229,6 +304,8 @@ export default function SptListPage() {
           entityTin={entityTin}
           canDraft21={canDraft21}
           canDraftUnif={canDraftUnif}
+          canDraftPpn={canDraftPpn}
+          canDraftOp={canDraftOp}
           onClose={() => setWizardOpen(false)}
           onCreated={(id) => { setWizardOpen(false); router.push(`/spt/${id}`); }}
         />
@@ -241,12 +318,16 @@ function CreateWizard({
   entityTin,
   canDraft21,
   canDraftUnif,
+  canDraftPpn,
+  canDraftOp,
   onClose,
   onCreated,
 }: {
   entityTin: string;
   canDraft21: boolean;
   canDraftUnif: boolean;
+  canDraftPpn: boolean;
+  canDraftOp: boolean;
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
@@ -259,27 +340,31 @@ function CreateWizard({
   const [model, setModel] = useState<'NORMAL' | 'PEMBETULAN'>('NORMAL');
 
   const existingForPeriod = db.spts.filter(
-    (s) => s.entityTin === entityTin && s.taxPeriodMonth === month && s.taxPeriodYear === year
+    (s) => s.entityTin === entityTin && s.kind === jenisPajak
+      && (jenisPajak === 'OP_1770' ? s.taxPeriodYear === year : s.taxPeriodMonth === month && s.taxPeriodYear === year)
       && s.status !== 'DIBATALKAN',
   );
   const pembetulanKe = existingForPeriod.filter((s) => s.model === 'PEMBETULAN').length + 1;
 
   function create() {
     const id = crypto.randomUUID();
+    const kind = (jenisPajak || 'PPH_21_26') as SptKind;
     mutate((d) => {
       d.spts.push({
         id,
-        kind: (jenisPajak || 'PPH_21_26') as SptKind,
+        kind,
         model,
         pembetulanKe: model === 'PEMBETULAN' ? pembetulanKe : 0,
         entityTin,
-        taxPeriodMonth: month,
+        taxPeriodMonth: kind === 'OP_1770' ? 12 : month,
         taxPeriodYear: year,
         status: 'KONSEP',
         manualArticle21: emptyManualRows(),
         manualArticle26: emptyManualRows(),
         daftarIISendiri: [],
         daftarIIKumulatif: [],
+        ppn1111: kind === 'PPN_1111' ? emptyPpn1111Data() : undefined,
+        op1770: kind === 'OP_1770' ? emptyOp1770Data() : undefined,
         declaration: { agreed: false, signedAs: 'TAXPAYER', signerName: '' },
         signature: null,
         billing: null,
@@ -318,33 +403,42 @@ function CreateWizard({
               <button
                 onClick={() => canDraft21 && setJenisPajak('PPH_21_26')}
                 disabled={!canDraft21}
-                title={!canDraft21 ? explainDeniedSpt('draft', 'PPH_21_26') : undefined}
+                title={!canDraft21 ? 'Aktifkan akun Badan (impersonating) terlebih dahulu' : undefined}
                 className={`rounded-md border p-3 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-40 ${
                   jenisPajak === 'PPH_21_26' ? 'border-brand-500 bg-brand-50' : 'border-line'
                 }`}
               >
-                PPh Pasal 21/26
+                PPh Pasal 21/26 (SPT 1721)
               </button>
               <button
                 onClick={() => canDraftUnif && setJenisPajak('PPH_UNIFIKASI')}
                 disabled={!canDraftUnif}
-                title={!canDraftUnif ? explainDeniedSpt('draft', 'PPH_UNIFIKASI') : undefined}
+                title={!canDraftUnif ? 'Aktifkan akun Badan (impersonating) terlebih dahulu' : undefined}
                 className={`rounded-md border p-3 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-40 ${
                   jenisPajak === 'PPH_UNIFIKASI' ? 'border-brand-500 bg-brand-50' : 'border-line'
                 }`}
               >
                 PPh Unifikasi
               </button>
-              {['PPN Bagi Pemungut PPN dan Pihak Lain', 'PPh Final Pengungkapan Harta Bersih'].map((label) => (
-                <button
-                  key={label}
-                  disabled
-                  title="Modul ini disiapkan pada tahap pengembangan berikutnya"
-                  className="cursor-not-allowed rounded-md border border-line p-3 text-left text-[13px] text-ink-muted opacity-60"
-                >
-                  {label}
-                </button>
-              ))}
+              <button
+                onClick={() => canDraftPpn && setJenisPajak('PPN_1111')}
+                disabled={!canDraftPpn}
+                title={!canDraftPpn ? 'Aktifkan akun Badan (impersonating) terlebih dahulu' : undefined}
+                className={`rounded-md border p-3 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-40 ${
+                  jenisPajak === 'PPN_1111' ? 'border-brand-500 bg-brand-50' : 'border-line'
+                }`}
+              >
+                SPT Masa PPN (Formulir 1111)
+              </button>
+              <button
+                onClick={() => canDraftOp && setJenisPajak('OP_1770')}
+                disabled={!canDraftOp}
+                className={`rounded-md border p-3 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-40 ${
+                  jenisPajak === 'OP_1770' ? 'border-brand-500 bg-brand-50' : 'border-line'
+                }`}
+              >
+                SPT Tahunan Orang Pribadi (1770)
+              </button>
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <button className="btn-secondary" onClick={onClose}>Tutup</button>
@@ -357,12 +451,14 @@ function CreateWizard({
           <div className="mt-5">
             <p className="text-[13px] font-medium">Langkah 2. Pilih periode pelaporan SPT</p>
             <p className="mt-1 text-[13px] text-ink-muted">
-              Jenis Surat Pemberitahuan Pajak: {jenisPajak === 'PPH_UNIFIKASI' ? 'SPT Masa PPh Unifikasi' : 'SPT Masa PPh Pasal 21/26'}
+              Jenis Surat Pemberitahuan Pajak: {sptTypeLabel((jenisPajak || 'PPH_21_26') as SptKind).full}
             </p>
             <div className="mt-3 grid max-w-sm grid-cols-2 gap-3">
-              <select className="field-input" value={month} onChange={(e) => setMonth(+e.target.value)}>
-                {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-              </select>
+              {jenisPajak !== 'OP_1770' && (
+                <select className="field-input" value={month} onChange={(e) => setMonth(+e.target.value)}>
+                  {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                </select>
+              )}
               <input type="number" className="field-input" value={year} onChange={(e) => setYear(+e.target.value)} />
             </div>
             <div className="mt-5 flex justify-end gap-2">
@@ -376,8 +472,8 @@ function CreateWizard({
           <div className="mt-5">
             <p className="text-[13px] font-medium">Langkah 3. Pilih Jenis SPT</p>
             <p className="mt-1 text-[13px] text-ink-muted">
-              Jenis Surat Pemberitahuan Pajak: {jenisPajak === 'PPH_UNIFIKASI' ? 'SPT Masa PPh Unifikasi' : 'SPT Masa PPh Pasal 21/26'}<br />
-              Periode dan Tahun Pajak: {MONTHS[month - 1]} {year}
+              Jenis Surat Pemberitahuan Pajak: {sptTypeLabel((jenisPajak || 'PPH_21_26') as SptKind).full}<br />
+              Periode dan Tahun Pajak: {jenisPajak === 'OP_1770' ? `Tahun ${year}` : `${MONTHS[month - 1]} ${year}`}
             </p>
             <div className="mt-3 max-w-sm">
               <label className="field-label" htmlFor="model">Model SPT</label>

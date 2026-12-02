@@ -7,6 +7,7 @@ import type { Database } from '@/lib/storage/db';
  * permintaan eksplisit — NPWP-nya tetap sama seperti contoh (0012345678910000).
  */
 export const MAIN_ACCOUNT_SEED = { nik: '3271022601770007', name: 'RAKA' };
+export const INSTRUCTOR_SEED = { nik: '0099887766550000', name: 'Norviana' };
 
 export const PRACTICE_PERSON_SEEDS = [
   {
@@ -242,6 +243,129 @@ export function ensureSeedData(db: Database, customUser?: { nik: string; name: s
       // (dipakai untuk contoh "NIK tidak padan" — lihat entri terakhir di atas).
       db.persons.push({ padan: true, ...person });
     }
+  }
+
+  // Pre-populasi Faktur Pajak Masukan dari lawan transaksi PKP (mengikuti Panduan
+  // Coretax hal. 32: daftar pajak masukan terprepopulasi otomatis oleh sistem).
+  const now = new Date();
+  const curMonth = now.getMonth() + 1;
+  const curYear = now.getFullYear();
+  if (!db.taxInvoices) db.taxInvoices = [];
+  if (!db.taxInvoiceReturns) db.taxInvoiceReturns = [];
+  if (!db.billings) db.billings = [];
+  if (!db.pbks) db.pbks = [];
+  if (typeof db.depositBalance !== 'number' || (db.depositBalance === 0 && db.billings.length === 0)) {
+    db.depositBalance = 5_000_000;
+  }
+
+  const hasSeedMasukan = db.taxInvoices.some(
+    (f) => f.entityTin === SEED_ENTITY.tin && f.direction === 'MASUKAN',
+  );
+  if (!hasSeedMasukan) {
+    const isoDate = `${curYear}-${String(curMonth).padStart(2, '0')}-10`;
+    const isoDate2 = `${curYear}-${String(curMonth).padStart(2, '0')}-15`;
+    db.taxInvoices.push(
+      {
+        id: 'seed-pm-1',
+        entityTin: SEED_ENTITY.tin,
+        direction: 'MASUKAN',
+        status: 'APPROVED',
+        kodeTransaksi: '04',
+        statusKode: '0',
+        nomorFaktur: `0400${String(curYear).slice(-2)}00000001021`,
+        tanggalFaktur: isoDate,
+        taxPeriodMonth: curMonth,
+        taxPeriodYear: curYear,
+        counterpartTin: '0134567890123000',
+        counterpartName: 'PT SUMBER MAKMUR ELEKTRONIK',
+        counterpartAddress: 'Jl. Gajah Mada No. 88, Jakarta Barat',
+        referensi: 'INV-SME-2026-019',
+        isLuxuryGood: false,
+        items: [
+          {
+            id: 'seed-pm-1-item-1',
+            jenis: 'BKP',
+            kodeBarangJasa: '847130',
+            namaBarangJasa: 'Laptop Kerja Operasional (10 Unit)',
+            satuan: 'Unit',
+            hargaSatuan: 12_000_000,
+            jumlah: 1,
+            potonganHarga: 0,
+            dpp: 12_000_000,
+            dppNilaiLain: 11_000_000,
+            tarifPpn: 12,
+            ppn: 1_320_000,
+            ppnbm: 0,
+          },
+        ],
+        totalHargaJual: 12_000_000,
+        totalPotongan: 0,
+        totalDpp: 12_000_000,
+        totalDppNilaiLain: 11_000_000,
+        totalPpn: 1_320_000,
+        totalPpnbm: 0,
+        credited: false,
+        creditedAt: null,
+        creditedPeriodMonth: null,
+        creditedPeriodYear: null,
+        replacedInvoiceId: null,
+        createdByNik: '0134567890123000',
+        createdAt: new Date().toISOString(),
+        approvedAt: new Date().toISOString(),
+        cancelledAt: null,
+        signature: null,
+      },
+      {
+        id: 'seed-pm-2',
+        entityTin: SEED_ENTITY.tin,
+        direction: 'MASUKAN',
+        status: 'APPROVED',
+        kodeTransaksi: '04',
+        statusKode: '0',
+        nomorFaktur: `0400${String(curYear).slice(-2)}00000004412`,
+        tanggalFaktur: isoDate2,
+        taxPeriodMonth: curMonth,
+        taxPeriodYear: curYear,
+        counterpartTin: '0245678901234000',
+        counterpartName: 'CV GRAHA KOMPUTINDO JAYA',
+        counterpartAddress: 'Jl. Gejayan No. 14, Sleman, DIY',
+        referensi: 'INV-GKJ-2026-088',
+        isLuxuryGood: false,
+        items: [
+          {
+            id: 'seed-pm-2-item-1',
+            jenis: 'JKP',
+            kodeBarangJasa: '620200',
+            namaBarangJasa: 'Jasa Pemeliharaan Sistem & Jaringan Kantor',
+            satuan: 'Paket',
+            hargaSatuan: 6_000_000,
+            jumlah: 1,
+            potonganHarga: 0,
+            dpp: 6_000_000,
+            dppNilaiLain: 5_500_000,
+            tarifPpn: 12,
+            ppn: 660_000,
+            ppnbm: 0,
+          },
+        ],
+        totalHargaJual: 6_000_000,
+        totalPotongan: 0,
+        totalDpp: 6_000_000,
+        totalDppNilaiLain: 5_500_000,
+        totalPpn: 660_000,
+        totalPpnbm: 0,
+        credited: false,
+        creditedAt: null,
+        creditedPeriodMonth: null,
+        creditedPeriodYear: null,
+        replacedInvoiceId: null,
+        createdByNik: '0245678901234000',
+        createdAt: new Date().toISOString(),
+        approvedAt: new Date().toISOString(),
+        cancelledAt: null,
+        signature: null,
+      },
+    );
   }
 }
 

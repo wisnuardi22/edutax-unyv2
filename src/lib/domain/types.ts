@@ -113,7 +113,7 @@ export interface BupotDoc {
   fields: Record<string, unknown>;
 }
 
-export type SptKind = 'PPH_21_26' | 'PPH_UNIFIKASI';
+export type SptKind = 'PPH_21_26' | 'PPH_UNIFIKASI' | 'PPN_1111' | 'OP_1770';
 
 /**
  * Lima status persis lima menu di sidebar "Surat Pemberitahuan (SPT)"
@@ -167,6 +167,118 @@ export interface DaftarIISetorSendiriRow {
   fasilitas: string;
 }
 
+export interface SptPpn1111Data {
+  penyerahanEkspor: number;
+  penyerahanTidakDipungut: number;
+  penyerahanDibebaskan: number;
+  kompensasiMasaLalu: number;
+  ppnDisetorDimuka: number;
+  lebihBayarAction: 'KOMPENSASI' | 'RESTITUSI';
+}
+
+export function emptyPpn1111Data(): SptPpn1111Data {
+  return {
+    penyerahanEkspor: 0,
+    penyerahanTidakDipungut: 0,
+    penyerahanDibebaskan: 0,
+    kompensasiMasaLalu: 0,
+    ppnDisetorDimuka: 0,
+    lebihBayarAction: 'KOMPENSASI',
+  };
+}
+
+export interface SptOpAssetRow {
+  id: string;
+  kodeHarta: string;
+  namaHarta: string;
+  tahunPerolehan: number;
+  hargaPerolehan: number;
+  keterangan: string;
+}
+
+export interface SptOpDebtRow {
+  id: string;
+  kodeUtang: string;
+  pemberiPinjaman: string;
+  alamatPemberi: string;
+  tahunPeminjaman: number;
+  saldoAkhir: number;
+}
+
+export interface SptOpFamilyRow {
+  id: string;
+  nama: string;
+  nik: string;
+  hubungan: string;
+  pekerjaan: string;
+}
+
+export interface SptOpWithholdingRow {
+  id: string;
+  pemotongTin: string;
+  pemotongName: string;
+  nomorBukti: string;
+  tanggal: string;
+  jenisPajak: 'PPh 21' | 'PPh 22' | 'PPh 23' | 'PPh 24';
+  jumlahDipotong: number;
+}
+
+export interface SptOp1770Data {
+  ptkp: string;
+  metodePencatatan: 'NORMA' | 'PEMBUKUAN';
+  normaPersen: number;
+  peredaranBrutoUsaha: number;
+  hppDanBiayaUsaha: number;
+  nettoPekerjaan: number;
+  nettoLainnya: number;
+  zakatSumbangan: number;
+  kompensasiKerugian: number;
+  kreditPph21Manual: number;
+  kreditPph22_23: number;
+  kreditPph24: number;
+  angsuranPph25: number;
+  penghasilanFinalLain: number;
+  pphFinalLain: number;
+  penghasilanBukanObjek: number;
+  omzetUmkmBulanan: number[];
+  omzetUmkmSudahSetor: number;
+  lebihBayarAction: 'RESTITUSI' | 'KOMPENSASI';
+  angsuranPph25Berikutnya: number;
+  harta: SptOpAssetRow[];
+  utang: SptOpDebtRow[];
+  keluarga: SptOpFamilyRow[];
+  buktiPotongOp: SptOpWithholdingRow[];
+}
+
+export function emptyOp1770Data(): SptOp1770Data {
+  return {
+    ptkp: 'TK/0',
+    metodePencatatan: 'NORMA',
+    normaPersen: 50,
+    peredaranBrutoUsaha: 0,
+    hppDanBiayaUsaha: 0,
+    nettoPekerjaan: 0,
+    nettoLainnya: 0,
+    zakatSumbangan: 0,
+    kompensasiKerugian: 0,
+    kreditPph21Manual: 0,
+    kreditPph22_23: 0,
+    kreditPph24: 0,
+    angsuranPph25: 0,
+    penghasilanFinalLain: 0,
+    pphFinalLain: 0,
+    penghasilanBukanObjek: 0,
+    omzetUmkmBulanan: Array(12).fill(0),
+    omzetUmkmSudahSetor: 0,
+    lebihBayarAction: 'RESTITUSI',
+    angsuranPph25Berikutnya: 0,
+    harta: [],
+    utang: [],
+    keluarga: [],
+    buktiPotongOp: [],
+  };
+}
+
 export interface SptDoc {
   id: string;
   kind: SptKind;
@@ -182,6 +294,10 @@ export interface SptDoc {
   daftarIISendiri: DaftarIISetorSendiriRow[];
   /** Daftar-II Tabel II (Pembayaran Kumulatif) — khusus kind PPH_UNIFIKASI. */
   daftarIIKumulatif: DaftarIISetorSendiriRow[];
+  /** Khusus kind PPN_1111. */
+  ppn1111?: SptPpn1111Data;
+  /** Khusus kind OP_1770. */
+  op1770?: SptOp1770Data;
   declaration: Declaration;
   signature: SignatureLog | null;
   billing: BillingInfo | null;
@@ -198,6 +314,120 @@ export interface Session {
   impersonatingTin: string | null;
   activeNitku: string | null;
   loggedInAt: string;
+  isInstructor?: boolean;
+}
+
+export type TaxInvoiceDirection = 'KELUARAN' | 'MASUKAN';
+export type TaxInvoiceStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REPLACED' | 'CANCELLED';
+
+export interface TaxInvoiceItem {
+  id: string;
+  jenis: 'BKP' | 'JKP';
+  kodeBarangJasa: string;
+  namaBarangJasa: string;
+  satuan: string;
+  hargaSatuan: number;
+  jumlah: number;
+  potonganHarga: number;
+  dpp: number;
+  dppNilaiLain: number;
+  tarifPpn: number; // 11 atau 12
+  ppn: number;
+  ppnbm: number;
+}
+
+export interface TaxInvoiceDoc {
+  id: string;
+  entityTin: string;
+  direction: TaxInvoiceDirection;
+  status: TaxInvoiceStatus;
+  kodeTransaksi: string; // '01'..'10'
+  statusKode: '0' | '1'; // 0 normal, 1 pengganti
+  nomorFaktur: string | null;
+  tanggalFaktur: string; // YYYY-MM-DD
+  taxPeriodMonth: number;
+  taxPeriodYear: number;
+  counterpartTin: string;
+  counterpartName: string;
+  counterpartAddress: string;
+  referensi: string;
+  isLuxuryGood: boolean;
+  items: TaxInvoiceItem[];
+  totalHargaJual: number;
+  totalPotongan: number;
+  totalDpp: number;
+  totalDppNilaiLain: number;
+  totalPpn: number;
+  totalPpnbm: number;
+  /** Khusus Faktur Masukan: status pengkreditan (PDF hal. 32-33). */
+  credited: boolean;
+  creditedAt: string | null;
+  creditedPeriodMonth: number | null;
+  creditedPeriodYear: number | null;
+  replacedInvoiceId: string | null;
+  createdByNik: string;
+  createdAt: string;
+  approvedAt: string | null;
+  cancelledAt: string | null;
+  signature: SignatureLog | null;
+}
+
+export type TaxInvoiceReturnDirection = 'RETUR_KELUARAN' | 'RETUR_MASUKAN';
+
+export interface TaxInvoiceReturn {
+  id: string;
+  entityTin: string;
+  direction: TaxInvoiceReturnDirection;
+  invoiceId: string;
+  nomorFakturAsal: string;
+  nomorRetur: string;
+  tanggalRetur: string; // YYYY-MM-DD
+  taxPeriodMonth: number;
+  taxPeriodYear: number;
+  counterpartTin: string;
+  counterpartName: string;
+  alasanRetur: string;
+  dppRetur: number;
+  ppnRetur: number;
+  ppnbmRetur: number;
+  status: 'DRAFT' | 'APPROVED' | 'CANCELLED';
+  createdAt: string;
+  approvedAt: string | null;
+}
+
+export interface BillingRecord {
+  id: string;
+  entityTin: string;
+  kodeBilling: string;
+  kapKjs: string;
+  kapKjsLabel: string;
+  masaPajak: string; // MM-YYYY
+  nominal: number;
+  uraian: string;
+  sourceType: 'MANDIRI' | 'SPT' | 'TAGIHAN';
+  sourceId?: string;
+  status: 'AKTIF' | 'LUNAS' | 'KADALUWARSA';
+  ntpn?: string | null;
+  paidAt?: string | null;
+  paidVia?: 'BANK_POS' | 'DEPOSIT' | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface PbkRequest {
+  id: string;
+  entityTin: string;
+  sourceBillingId: string;
+  sourceKodeBilling: string;
+  fromKapKjs: string;
+  toKapKjs: string;
+  toMasaPajak: string;
+  nominal: number;
+  reason: string;
+  attachmentName: string;
+  status: 'DISETUJUI' | 'DIAJUKAN';
+  nomorPbk: string;
+  createdAt: string;
 }
 
 /**

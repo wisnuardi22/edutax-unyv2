@@ -20,8 +20,14 @@ import type { BupotDoc, RelatedParty, RoleAssignment, Session, SptDoc, SptKind }
  * Ini BEDA dari PIC TKU (`Tku.picNiks`) yang hanya membatasi cakupan TKU.
  */
 
+/** true bila akun sedang login sebagai Instruktur (Norviana) — akses penuh lintas Badan. */
+export function isInstructorSession(session: Session): boolean {
+  return !!session.isInstructor;
+}
+
 /** true bila orang ini adalah PIC Badan yang sedang diwakili (akses penuh). */
 export function isEntityPic(parties: RelatedParty[], session: Session): boolean {
+  if (isInstructorSession(session)) return true;
   if (!session.impersonatingTin) return false;
   return parties.some(
     (p) => p.entityTin === session.impersonatingTin && p.personNik === session.personNik && p.isPic,
@@ -115,17 +121,34 @@ export function filterVisibleBupots(
 }
 
 function rolesForSpt(kind: SptKind): { drafter: RoleCode; signer: RoleCode } {
-  return kind === 'PPH_21_26'
-    ? { drafter: ROLES.SPT_21_DRAFTER, signer: ROLES.SPT_21_SIGNER }
-    : { drafter: ROLES.SPT_UNIFIKASI_DRAFTER, signer: ROLES.SPT_UNIFIKASI_SIGNER };
+  if (kind === 'PPH_21_26') return { drafter: ROLES.SPT_21_DRAFTER, signer: ROLES.SPT_21_SIGNER };
+  if (kind === 'PPN_1111') return { drafter: ROLES.VAT_RETURN_DRAFTER, signer: ROLES.VAT_RETURN_SIGNER };
+  if (kind === 'OP_1770') return { drafter: ROLES.ANNUAL_TAX_DRAFTER, signer: ROLES.ANNUAL_TAX_SIGNER };
+  return { drafter: ROLES.SPT_UNIFIKASI_DRAFTER, signer: ROLES.SPT_UNIFIKASI_SIGNER };
+}
+
+export function canDraftInvoice(
+  all: RoleAssignment[],
+  session: Session,
+  parties: RelatedParty[] = [],
+): boolean {
+  if (isEntityPic(parties, session)) return true;
+  return hasRole(all, session, ROLES.TAX_INVOICE_DRAFTER);
+}
+
+export function canSignInvoice(
+  all: RoleAssignment[],
+  session: Session,
+  parties: RelatedParty[] = [],
+): boolean {
+  if (isEntityPic(parties, session)) return true;
+  return hasRole(all, session, ROLES.TAX_INVOICE_SIGNER);
 }
 
 /**
- * SPT dilaporkan di tingkat Badan (SptDoc tidak punya field NITKU), berbeda
- * dari bukti potong yang bisa dibuat per TKU. Karena itu otorisasi SPT hanya
- * memakai sumbu pertama (jenis pajak) dan mensyaratkan pihak terkait PUSAT —
- * PIC TKU cabang (scopeNitku terisi) tidak otomatis dapat mengelola SPT,
- * persis seperti pelaporan SPT Masa yang dilakukan terpusat di Coretax asli.
+ * SPT dilaporkan di tingkat Badan (atau Main Account untuk OP_1770).
+ * Untuk OP_1770 saat Main Account aktif (tidak sedang impersonating),
+ * Wajib Pajak OP pemilik akun selalu berhak menyusun dan melaporkan SPT-nya sendiri.
  */
 export function canDraftSpt(
   all: RoleAssignment[],
@@ -133,6 +156,8 @@ export function canDraftSpt(
   kind: SptKind,
   parties: RelatedParty[] = [],
 ): boolean {
+  if (isInstructorSession(session)) return true;
+  if (kind === 'OP_1770' && !session.impersonatingTin) return true;
   if (isEntityPic(parties, session)) return true;
   if (!isPusat(all, session, parties)) return false;
   return hasRole(all, session, rolesForSpt(kind).drafter);
@@ -144,21 +169,23 @@ export function canSignSpt(
   kind: SptKind,
   parties: RelatedParty[] = [],
 ): boolean {
+  if (isInstructorSession(session)) return true;
+  if (kind === 'OP_1770' && !session.impersonatingTin) return true;
   if (isEntityPic(parties, session)) return true;
   if (!isPusat(all, session, parties)) return false;
   return hasRole(all, session, rolesForSpt(kind).signer);
 }
 
-/** Filter daftar SPT: hanya badan yang sedang diwakili, dan hanya bila akun punya role drafter atau signer untuk jenis SPT tersebut. */
+/** Filter daftar SPT: sesuai identitas aktif (Badan atau Main Account untuk OP_1770). */
 export function filterVisibleSpts(
   docs: SptDoc[],
   all: RoleAssignment[],
   session: Session,
   parties: RelatedParty[] = [],
 ): SptDoc[] {
-  if (!session.impersonatingTin) return [];
+  const activeTin = session.impersonatingTin ?? session.personNik;
   return docs.filter((d) => {
-    if (d.entityTin !== session.impersonatingTin) return false;
+    if (d.entityTin !== activeTin) return false;
     return canDraftSpt(all, session, d.kind, parties) || canSignSpt(all, session, d.kind, parties);
   });
 }

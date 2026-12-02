@@ -11,6 +11,10 @@ import { canDraftSpt, canSignSpt, explainDeniedSpt } from '@/lib/auth/access';
 import { BPPU_ARTICLE_LABEL } from '@/lib/domain/bppu';
 import { BupotAnnex } from '@/components/ui/BupotAnnex';
 import { downloadBillingPdf } from '@/lib/domain/billingPdf';
+import { downloadUnderOverPaymentPdf } from '@/lib/domain/taxPdf';
+import { Ppn1111SptView } from '@/components/spt/Ppn1111View';
+import { Op1770SptView } from '@/components/spt/Op1770View';
+import { Download } from 'lucide-react';
 
 /**
  * Halaman isi SPT Masa PPh Pasal 21/26. Lima tab dan susunan bagian mengikuti
@@ -59,12 +63,39 @@ export default function SptEditorPage() {
 
   const canDraftSptRole = canDraftSpt(db.roleAssignments, db.session!, spt.kind, db.relatedParties);
   const canSignSptRole = canSignSpt(db.roleAssignments, db.session!, spt.kind, db.relatedParties);
+  const activeEntityOrMain = db.session?.impersonatingTin ?? db.session?.personNik;
 
-  if (spt.entityTin !== db.session?.impersonatingTin || (!canDraftSptRole && !canSignSptRole)) {
+  if (spt.entityTin !== activeEntityOrMain || (!canDraftSptRole && !canSignSptRole)) {
     return (
       <p className="rounded-card bg-white p-5 text-sm shadow-card">
         {explainDeniedSpt('draft', spt.kind)}
       </p>
+    );
+  }
+
+  if (spt.kind === 'PPN_1111') {
+    return (
+      <Ppn1111SptView
+        spt={spt}
+        db={db}
+        mutate={mutate}
+        router={router}
+        canDraftSptRole={canDraftSptRole}
+        canSignSptRole={canSignSptRole}
+      />
+    );
+  }
+
+  if (spt.kind === 'OP_1770') {
+    return (
+      <Op1770SptView
+        spt={spt}
+        db={db}
+        mutate={mutate}
+        router={router}
+        canDraftSptRole={canDraftSptRole}
+        canSignSptRole={canSignSptRole}
+      />
     );
   }
 
@@ -128,15 +159,32 @@ export default function SptEditorPage() {
         s.status = 'MENUNGGU_PEMBAYARAN';
         const created = new Date();
         const expires = new Date(created.getTime() + 48 * 3600 * 1000);
+        const kodeBilling = String(Math.floor(1_000_000_000_000_000 + Math.random() * 9_000_000_000_000_000));
+        const masaPajak = `${String(s.taxPeriodMonth).padStart(2, '0')}-${s.taxPeriodYear}`;
         s.billing = {
-          kodeBilling: String(Math.floor(1_000_000_000_000_000 + Math.random() * 9_000_000_000_000_000)),
+          kodeBilling,
           kapKjs: '411121-100',
-          masaPajak: `${String(s.taxPeriodMonth).padStart(2, '0')}-${s.taxPeriodYear}`,
+          masaPajak,
           nominal: net,
           createdAt: created.toISOString(),
           expiresAt: expires.toISOString(),
         };
         createdBilling = s.billing;
+        d.billings.push({
+          id: crypto.randomUUID(),
+          entityTin: s.entityTin,
+          kodeBilling,
+          kapKjs: '411121-100',
+          kapKjsLabel: '411121-100 — PPh Pasal 21 Masa',
+          masaPajak,
+          nominal: net,
+          uraian: `Kurang Bayar SPT Masa PPh 21/26 Masa ${masaPajak}`,
+          sourceType: 'SPT',
+          sourceId: s.id,
+          status: 'AKTIF',
+          createdAt: created.toISOString(),
+          expiresAt: expires.toISOString(),
+        });
       } else {
         s.status = 'DILAPORKAN';
         s.submittedAt = new Date().toISOString();
@@ -177,9 +225,33 @@ export default function SptEditorPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button className="text-[13px] text-brand-600 hover:underline" onClick={() => router.push('/spt')}>
           ← Kembali ke daftar SPT
+        </button>
+        <button
+          className="btn-secondary flex items-center gap-1.5 text-xs"
+          onClick={() =>
+            downloadUnderOverPaymentPdf({
+              sptId: spt.id,
+              jenisSpt: 'SPT Masa PPh Pasal 21/26 (Formulir 1721)',
+              masaPajak: `${MONTHS[spt.taxPeriodMonth - 1]} ${spt.taxPeriodYear}`,
+              model: spt.model === 'NORMAL' ? 'Normal' : `Pembetulan ke-${spt.pembetulanKe}`,
+              taxpayerTin: spt.entityTin,
+              taxpayerName: entity?.name ?? '-',
+              taxpayerAddress: entity?.address ?? '-',
+              balance: (a21?.balance ?? 0) + (a26?.balance ?? 0),
+              rincian: [
+                { uraian: 'PPh Pasal 21 Dipotong / Kurang (Lebih) Bayar', nilai: `Rp ${rupiah(a21?.balance ?? 0)}` },
+                { uraian: 'PPh Pasal 26 Dipotong / Kurang (Lebih) Bayar', nilai: `Rp ${rupiah(a26?.balance ?? 0)}` },
+              ],
+              tindakLanjut: net > 0 ? 'Lunasi via Kode Billing KAP 411121-100' : (a21?.balance ?? 0) < 0 ? 'Dikompensasikan ke Masa Pajak Berikutnya' : 'Nihil',
+              kodeBilling: spt.billing?.kodeBilling,
+              statusSpt: spt.status,
+            })
+          }
+        >
+          <Download size={14} /> Unduh PDF Kurang/Lebih Bayar
         </button>
       </div>
 
@@ -850,14 +922,31 @@ function UnifikasiSptView({
         s.status = 'MENUNGGU_PEMBAYARAN';
         const created = new Date();
         const expires = new Date(created.getTime() + 48 * 3600 * 1000);
+        const kodeBilling = String(Math.floor(1_000_000_000_000_000 + Math.random() * 9_000_000_000_000_000));
+        const masaPajak = `${String(s.taxPeriodMonth).padStart(2, '0')}-${s.taxPeriodYear}`;
         s.billing = {
-          kodeBilling: String(Math.floor(1_000_000_000_000_000 + Math.random() * 9_000_000_000_000_000)),
-          kapKjs: '411121-100',
-          masaPajak: `${String(s.taxPeriodMonth).padStart(2, '0')}-${s.taxPeriodYear}`,
+          kodeBilling,
+          kapKjs: '411124-100',
+          masaPajak,
           nominal: net,
           createdAt: created.toISOString(),
           expiresAt: expires.toISOString(),
         };
+        d.billings.push({
+          id: crypto.randomUUID(),
+          entityTin: s.entityTin,
+          kodeBilling,
+          kapKjs: '411124-100',
+          kapKjsLabel: '411124-100 — PPh Unifikasi Masa',
+          masaPajak,
+          nominal: net,
+          uraian: `Kurang Bayar SPT Masa PPh Unifikasi Masa ${masaPajak}`,
+          sourceType: 'SPT',
+          sourceId: s.id,
+          status: 'AKTIF',
+          createdAt: created.toISOString(),
+          expiresAt: expires.toISOString(),
+        });
       } else {
         s.status = 'DILAPORKAN';
         s.submittedAt = new Date().toISOString();
@@ -891,9 +980,33 @@ function UnifikasiSptView({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button className="text-[13px] text-brand-600 hover:underline" onClick={() => router.push('/spt')}>
           ← Kembali ke daftar SPT
+        </button>
+        <button
+          className="btn-secondary flex items-center gap-1.5 text-xs"
+          onClick={() =>
+            downloadUnderOverPaymentPdf({
+              sptId: spt.id,
+              jenisSpt: 'SPT Masa PPh Unifikasi',
+              masaPajak: `${MONTHS[spt.taxPeriodMonth - 1]} ${spt.taxPeriodYear}`,
+              model: spt.model === 'NORMAL' ? 'Normal' : `Pembetulan ke-${spt.pembetulanKe}`,
+              taxpayerTin: spt.entityTin,
+              taxpayerName: entity?.name ?? '-',
+              taxpayerAddress: entity?.address ?? '-',
+              balance: net,
+              rincian: [
+                { uraian: 'Total Withholding (BPPU)', nilai: `Rp ${rupiah(summary.totalWithholding)}` },
+                { uraian: 'Total Self Payment (Daftar-II)', nilai: `Rp ${rupiah(summary.totalSelfPayment)}` },
+              ],
+              tindakLanjut: net > 0 ? 'Lunasi via Kode Billing KAP 411124-100' : 'Nihil',
+              kodeBilling: spt.billing?.kodeBilling,
+              statusSpt: spt.status,
+            })
+          }
+        >
+          <Download size={14} /> Unduh PDF Kurang/Lebih Bayar
         </button>
       </div>
 

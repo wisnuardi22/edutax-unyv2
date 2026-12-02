@@ -5,7 +5,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, RefreshCw, Info } from 'lucide-react';
 import { addAuditEvent, loadDb, updateDb } from '@/lib/storage/db';
-import { ensureSeedData } from '@/lib/domain/portal';
+import { ensureSeedData, INSTRUCTOR_SEED } from '@/lib/domain/portal';
 import { findStudentByNim } from '@/lib/domain/students';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 
@@ -39,17 +39,20 @@ export default function LoginPage() {
     }
 
     const cleanInput = userId.trim();
+    const lowerInput = cleanInput.toLowerCase();
+    const isInstructor =
+      cleanInput === INSTRUCTOR_SEED.nik || lowerInput === 'norviana' || lowerInput === 'instruktur';
     const student = findStudentByNim(cleanInput);
 
-    // Boleh login jika NIM terdaftar di daftar mahasiswa praktikum,
-    // atau pakai fallback demo 'edutax'
-    if (!student && cleanInput !== 'edutax') {
-      setError('NIM tidak terdaftar dalam Daftar Peserta Praktikum Perpajakan.');
+    // Boleh login sebagai User Instruktur (Norviana), NIM terdaftar di roster,
+    // atau fallback demo 'edutax'.
+    if (!isInstructor && !student && lowerInput !== 'edutax') {
+      setError('NIM tidak terdaftar dalam Daftar Peserta Praktikum Perpajakan (atau gunakan ID Instruktur: norviana).');
       return;
     }
 
-    const personNik = student ? student.nim : '3271022601770007';
-    const personName = student ? student.nama : 'RAKA';
+    const personNik = isInstructor ? INSTRUCTOR_SEED.nik : student ? student.nim : '3271022601770007';
+    const personName = isInstructor ? INSTRUCTOR_SEED.name : student ? student.nama : 'RAKA';
 
     updateDb((db) => {
       db.session = {
@@ -58,11 +61,18 @@ export default function LoginPage() {
         impersonatingTin: null,
         activeNitku: null,
         loggedInAt: new Date().toISOString(),
+        isInstructor,
       };
       ensureSeedData(db, { nik: personNik, name: personName });
-      addAuditEvent(db, 'Login', `Masuk ke EduTax sebagai ${personName} (${personNik})`);
+      addAuditEvent(
+        db,
+        'Login',
+        isInstructor
+          ? `Masuk sebagai User Instruktur ${personName} (${personNik})`
+          : `Masuk ke EduTax sebagai ${personName} (${personNik})`,
+      );
     });
-    router.push('/portal');
+    router.push(isInstructor ? '/instruktur' : '/portal');
   }
 
   // Sudah login sebelumnya di browser yang sama -> langsung ke portal.
@@ -202,7 +212,9 @@ export default function LoginPage() {
                 <Info size={12} /> {t('login.info_title')}
               </p>
               <p className="mt-1">
-                {t('login.info_desc')}
+                {t('login.info_desc')} Untuk dosen/pembina, masuk dengan User Instruktur:{' '}
+                <code className="font-mono font-semibold">norviana</code> atau{' '}
+                <code className="font-mono font-semibold">0099887766550000</code>.
               </p>
             </div>
           </div>

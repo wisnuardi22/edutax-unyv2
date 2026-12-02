@@ -1,21 +1,30 @@
 'use client';
 
 import type {
-  BupotDoc, MainAccountProfile, Person, RelatedParty, RoleAssignment, Session, SptDoc, TaxEntity, Tku,
+  BillingRecord,
+  BupotDoc,
+  MainAccountProfile,
+  PbkRequest,
+  Person,
+  RelatedParty,
+  RoleAssignment,
+  Session,
+  SptDoc,
+  TaxEntity,
+  TaxInvoiceDoc,
+  TaxInvoiceReturn,
+  Tku,
   AuditEvent,
 } from '@/lib/domain/types';
 
 /**
  * Seluruh state praktikum disimpan di localStorage browser.
- * Identitas contoh (Main Account RAKA + satu Taxpayer) disemai otomatis saat
- * login lewat `ensureSeedData()` di `lib/domain/portal.ts`, mengikuti slide
- * 15-16 panduan — bukan lagi zero-data murni. Data transaksi (bupot, SPT,
- * role akses, dst.) tetap kosong dan diisi mahasiswa sendiri selama praktikum.
- * Naikkan SCHEMA_VERSION bila bentuk data berubah, agar data lama dibuang
- * dan tidak menimbulkan error saat dibaca komponen versi baru.
+ * Skema v5 mendukung e-Faktur (Keluaran, Masukan, Retur), Pembayaran/Billing/Pbk,
+ * SPT Masa PPN 1111, SPT Tahunan 1770 WPOP, serta akun Instruktur (Norviana).
+ * Migrasi dari versi sebelumnya mempertahankan seluruh data yang sudah ada.
  */
 const PREFIX = 'edutax.uny.v1';
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 export interface Database {
   schemaVersion: number;
@@ -26,10 +35,15 @@ export interface Database {
   relatedParties: RelatedParty[];
   bupots: BupotDoc[];
   spts: SptDoc[];
+  taxInvoices: TaxInvoiceDoc[];
+  taxInvoiceReturns: TaxInvoiceReturn[];
+  billings: BillingRecord[];
+  pbks: PbkRequest[];
+  depositBalance: number;
   session: Session | null;
   /** Profil Main Account (Orang Pribadi) untuk permohonan sertifikat digital. */
   mainAccountProfile: MainAccountProfile | null;
-  /** Counter nomor bupot per badan per tahun, agar penomoran urut. */
+  /** Counter nomor bupot & nomor faktur per badan per tahun, agar penomoran urut. */
   counters: Record<string, number>;
   auditTrail: AuditEvent[];
 }
@@ -43,6 +57,11 @@ export const EMPTY_DB: Database = {
   relatedParties: [],
   bupots: [],
   spts: [],
+  taxInvoices: [],
+  taxInvoiceReturns: [],
+  billings: [],
+  pbks: [],
+  depositBalance: 0,
   session: null,
   mainAccountProfile: null,
   counters: {},
@@ -60,9 +79,20 @@ export function loadDb(): Database {
   try {
     const raw = window.localStorage.getItem(KEY);
     if (!raw) return structuredClone(EMPTY_DB);
-    const parsed = JSON.parse(raw) as Database;
-    if (parsed.schemaVersion !== SCHEMA_VERSION) return structuredClone(EMPTY_DB);
-    return { ...structuredClone(EMPTY_DB), ...parsed, auditTrail: parsed.auditTrail ?? [] };
+    const parsed = JSON.parse(raw) as Partial<Database>;
+    if (!parsed || typeof parsed !== 'object') return structuredClone(EMPTY_DB);
+    return {
+      ...structuredClone(EMPTY_DB),
+      ...parsed,
+      schemaVersion: SCHEMA_VERSION,
+      taxInvoices: parsed.taxInvoices ?? [],
+      taxInvoiceReturns: parsed.taxInvoiceReturns ?? [],
+      billings: parsed.billings ?? [],
+      pbks: parsed.pbks ?? [],
+      depositBalance: typeof parsed.depositBalance === 'number' ? parsed.depositBalance : 0,
+      counters: parsed.counters ?? {},
+      auditTrail: parsed.auditTrail ?? [],
+    };
   } catch {
     return structuredClone(EMPTY_DB);
   }
@@ -117,4 +147,28 @@ export function nextWithholdingNumber(db: Database, entityTin: string, year: num
   const next = (db.counters[key] ?? 0) + 1;
   db.counters[key] = next;
   return `${String(year).slice(-2)}${String(next).padStart(8, '0')}`;
+}
+
+/**
+ * Penomoran Seri Faktur Pajak Coretax 17 digit:
+ * [KodeTransaksi 2d][Status 1d][KodeCabang 1d = 0][Tahun 2d][NomorUrut 11d].
+ */
+export function nextTaxInvoiceNumber(
+  db: Database,
+  entityTin: string,
+  kodeTransaksi: string,
+  statusKode: '0' | '1',
+  year: number,
+): string {
+  const key = `efaktur:${entityTin}:${year}`;
+  const next = (db.counters[key] ?? 0) + 1;
+  db.counters[key] = next;
+  return `${kodeTransaksi.padStart(2, '0')}${statusKode}0${String(year).slice(-2)}${String(next).padStart(11, '0')}`;
+}
+
+export function nextReturnNumber(db: Database, entityTin: string, year: number): string {
+  const key = `retur:${entityTin}:${year}`;
+  const next = (db.counters[key] ?? 0) + 1;
+  db.counters[key] = next;
+  return `RET-${year}-${String(next).padStart(6, '0')}`;
 }
