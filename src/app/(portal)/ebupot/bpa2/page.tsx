@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useDb } from '@/lib/storage/useDb';
-import { nextWithholdingNumber } from '@/lib/storage/db';
+import { getSigningCredential, nextWithholdingNumber } from '@/lib/storage/db';
 import {
   BPA2_TAX_OBJECT, GENDER_OPTIONS, PTKP_AMOUNTS, STATUS_WITHHOLDING_OPTIONS,
   calculateBpa2, monthsBetween, previouslyWithheld, type GrossIncomeInput,
@@ -781,7 +781,7 @@ export default function Bpa2Page() {
       {signing && (
         <SignDialog
           signerNik={db.session!.personNik}
-          credential={db.mainAccountProfile?.signingCredential ?? null}
+          credential={getSigningCredential(db, db.session?.personNik)}
           onCancel={() => setSigning(false)}
           onConfirm={issue}
         />

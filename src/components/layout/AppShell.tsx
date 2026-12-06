@@ -1,11 +1,12 @@
 'use client';
 
+import { useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { LogOut, RotateCcw, RefreshCw, Bell, HelpCircle } from 'lucide-react';
+import { LogOut, RotateCcw, RefreshCw, Bell, HelpCircle, Download, Upload, Database as DatabaseIcon, X } from 'lucide-react';
 import { useDb } from '@/lib/storage/useDb';
-import { addAuditEvent, resetDb } from '@/lib/storage/db';
+import { addAuditEvent, exportDb, importDb, resetDb } from '@/lib/storage/db';
 import { PORTAL_NAV_MENU } from '@/lib/domain/portal';
 import { EBUPOT_MENU } from '@/lib/domain/ebupotMenu';
 import { IdentitySwitcher } from './IdentitySwitcher';
@@ -39,6 +40,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { db, mutate } = useDb();
   const { lang, setLang, t } = useLanguage();
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [backupMsg, setBackupMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
   const session = db.session;
   const activeEntity = db.entities.find((e) => e.tin === session?.impersonatingTin);
 
@@ -54,6 +58,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       d.session = null;
     });
     router.push('/login');
+  }
+
+  function handleExportBackup() {
+    const json = exportDb();
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `edutax-backup-${stamp}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setBackupMsg({ kind: 'ok', text: 'File backup JSON berhasil diunduh.' });
+  }
+
+  async function handleImportBackup(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      importDb(text);
+      setBackupMsg({
+        kind: 'ok',
+        text: 'Data praktikum berhasil dipulihkan dari file backup JSON.',
+      });
+    } catch (err) {
+      setBackupMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Gagal membaca file backup JSON.',
+      });
+    }
   }
 
   function resetPraktikum() {
@@ -143,7 +181,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // terjadi di Coretax asli karena PIC selalu otomatis terisi saat registrasi,
   // tapi di sini disengaja kosong sebagai bahan latihan).
   const visibleEntities = db.entities.filter((e) => {
-    if (session?.isInstructor) return true;
     if (e.tin === SEED_ENTITY.tin) return true;
     const parties = db.relatedParties.filter((p) => p.entityTin === e.tin);
     if (parties.length === 0) return true;
@@ -177,11 +214,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Edu<span className="text-brand-200">Tax</span>
             </span>
             <span className="rounded bg-white/10 px-2 py-0.5 text-xxs">{t('app.academic')}</span>
-            {session.isInstructor && (
-              <span className="rounded bg-accent px-2 py-0.5 text-xxs font-bold text-ink">
-                USER INSTRUKTUR: {session.personName}
-              </span>
-            )}
           </Link>
 
           {/*
@@ -230,6 +262,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {t('app.last_login')}: {formatLoginTimestamp(session.loggedInAt)}
             </span>
 
+            <button
+              onClick={() => { setBackupMsg(null); setBackupOpen(true); }}
+              className="flex items-center gap-1.5 rounded px-2 py-1 hover:bg-white/10"
+              title="Cadangkan atau pulihkan data praktikum (JSON)"
+            >
+              <DatabaseIcon size={15} /> <span className="hidden sm:inline">Backup JSON</span>
+            </button>
             <button onClick={resetPraktikum} className="flex items-center gap-1.5 rounded px-2 py-1 hover:bg-white/10" title="Khusus EduTax: kosongkan seluruh data praktikum">
               <RotateCcw size={15} /> <span className="hidden sm:inline">{t('app.reset_data')}</span>
             </button>
@@ -248,16 +287,67 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link href="/buku-besar" className="rounded px-2.5 py-1.5 hover:bg-white/10">{t('nav.ledger')}</Link>
           <Link href="/layanan" className="rounded px-2.5 py-1.5 hover:bg-white/10">{t('nav.services')}</Link>
           <Link href="/manajemen-akses" className="rounded px-2.5 py-1.5 hover:bg-white/10">{t('nav.access')}</Link>
-          <Link
-            href="/instruktur"
-            className={`rounded px-2.5 py-1.5 hover:bg-white/10 ${session.isInstructor ? 'font-semibold text-accent' : ''}`}
-          >
-            {session.isInstructor ? 'Panel Instruktur & Penilaian (PDF)' : 'Rekap & Ekspor PDF'}
-          </Link>
         </nav>
       </header>
 
       <main className="mx-auto w-full min-w-0 overflow-x-hidden p-2 sm:p-4">{children}</main>
+
+      {backupOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
+          <div className="w-full max-w-md rounded-card bg-white p-5 shadow-card">
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold text-ink">Cadangkan & Pulihkan Data (JSON)</h2>
+              <button
+                onClick={() => setBackupOpen(false)}
+                className="rounded p-1 text-ink-muted hover:bg-canvas hover:text-ink"
+                aria-label="Tutup"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="mt-2 text-[13px] text-ink-muted">
+              Unduh salinan seluruh data praktikum Anda (profil wajib pajak, sertifikat/passphrase,
+              e-Bupot, e-Faktur, dan SPT) ke file JSON, atau pulihkan kembali dari file backup.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" className="btn-primary flex items-center gap-1.5" onClick={handleExportBackup}>
+                <Download size={15} /> Unduh Backup JSON
+              </button>
+              <button
+                type="button"
+                className="btn-secondary flex items-center gap-1.5"
+                onClick={() => backupInputRef.current?.click()}
+              >
+                <Upload size={15} /> Pulihkan dari JSON
+              </button>
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={handleImportBackup}
+              />
+            </div>
+            {backupMsg && (
+              <p
+                role="alert"
+                className={`mt-3 rounded-md border px-3 py-2 text-[13px] ${
+                  backupMsg.kind === 'ok'
+                    ? 'border-good/40 bg-[#EAF7EE] text-good'
+                    : 'border-bad/40 bg-[#FDECEC] text-bad'
+                }`}
+              >
+                {backupMsg.text}
+              </p>
+            )}
+            <div className="mt-4 flex justify-end">
+              <button type="button" className="btn-secondary" onClick={() => setBackupOpen(false)}>
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

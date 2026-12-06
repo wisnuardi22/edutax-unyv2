@@ -1,8 +1,10 @@
 'use client';
 
 import { useState, type ChangeEvent } from 'react';
+import { Eye, EyeOff, Copy, Check, KeyRound } from 'lucide-react';
 import { useDb } from '@/lib/storage/useDb';
-import { emptyMainAccountProfile, type CertificateProvider } from '@/lib/domain/types';
+import { addAuditEvent, DEFAULT_DJP_PASSPHRASE, getSigningCredential, setSigningCredential } from '@/lib/storage/db';
+import { emptyMainAccountProfile, type CertificateProvider, type SigningCredential } from '@/lib/domain/types';
 
 /**
  * Permohonan Kode Otorisasi/Sertifikat Digital, mengikuti slide 17-22.
@@ -40,7 +42,8 @@ export default function SertifikatDigitalPage() {
   const session = db.session!;
   const isMainAccount = !session.impersonatingTin;
   const profile = db.mainAccountProfile ?? emptyMainAccountProfile(session.personNik, session.personName);
-  const alreadyIssued = !!profile.signingCredential;
+  const activeCred = getSigningCredential(db, session.personNik);
+  const alreadyIssued = !!activeCred;
 
   // Semua hook dideklarasikan lebih dulu, tanpa syarat, supaya urutan hook
   // tetap konsisten walau `isMainAccount` berubah saat halaman ini masih
@@ -50,11 +53,19 @@ export default function SertifikatDigitalPage() {
   const [phone, setPhone] = useState(profile.phone);
   const [provider, setProvider] = useState<CertificateProvider | ''>('');
   const [signerId, setSignerId] = useState('');
-  const [passphrase, setPassphrase] = useState('');
+  const [passphrase, setPassphrase] = useState(DEFAULT_DJP_PASSPHRASE);
+  const [showInputPass, setShowInputPass] = useState(false);
   const [photoVerified, setPhotoVerified] = useState(false);
   const [photoName, setPhotoName] = useState('');
   const [agreed, setAgreed] = useState(false);
-  const [justIssued, setJustIssued] = useState<typeof profile.signingCredential>(null);
+  const [justIssued, setJustIssued] = useState<SigningCredential | null>(null);
+  const [showIssuedPass, setShowIssuedPass] = useState(false);
+  const [copiedPass, setCopiedPass] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [newPassphrase, setNewPassphrase] = useState('');
+  const [confirmNewPassphrase, setConfirmNewPassphrase] = useState('');
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const contactLocked = !!profile.email;
@@ -111,10 +122,11 @@ export default function SertifikatDigitalPage() {
     setError(null);
 
     const now = new Date().toISOString();
-    const credential = {
+    const cleanPass = passphrase.trim();
+    const credential: SigningCredential = {
       provider,
       signerId: isPsre ? signerId.trim() : null,
-      passphrase: provider === 'KODE_OTORISASI_DJP' ? passphrase : null,
+      passphrase: provider === 'KODE_OTORISASI_DJP' ? cleanPass : null,
       bpeNumber: String(Math.floor(100_000_000_000 + Math.random() * 900_000_000_000)),
       requestedAt: now,
       issuedAt: now,
@@ -122,6 +134,7 @@ export default function SertifikatDigitalPage() {
 
     mutate((d) => {
       d.mainAccountProfile = {
+        ...(d.mainAccountProfile ?? emptyMainAccountProfile(session.personNik, session.personName)),
         nik: session.personNik,
         nama: session.personName,
         alamat: alamat.trim(),
@@ -129,62 +142,212 @@ export default function SertifikatDigitalPage() {
         phone: phone.trim(),
         signingCredential: credential,
       };
+      setSigningCredential(d, credential, session.personNik);
+      addAuditEvent(d, 'Sertifikat Digital', `Penerbitan ${provider} (BPE ${credential.bpeNumber})`);
     });
     setJustIssued(credential);
   }
 
-  if (alreadyIssued && !justIssued) {
-    const cred = profile.signingCredential!;
+  function handleCopyPassphrase(value: string) {
+    navigator.clipboard?.writeText(value);
+    setCopiedPass(true);
+    setTimeout(() => setCopiedPass(false), 2000);
+  }
+
+  function handleResetPassphrase(cred: SigningCredential) {
+    const clean = newPassphrase.trim();
+    if (!clean) {
+      setResetError('Isi passphrase baru terlebih dahulu.');
+      return;
+    }
+    if (clean !== confirmNewPassphrase.trim()) {
+      setResetError('Konfirmasi passphrase baru tidak cocok.');
+      return;
+    }
+    const updated: SigningCredential = {
+      ...cred,
+      passphrase: clean,
+      issuedAt: new Date().toISOString(),
+    };
+    mutate((d) => {
+      if (!d.mainAccountProfile) {
+        d.mainAccountProfile = emptyMainAccountProfile(session.personNik, session.personName);
+      }
+      setSigningCredential(d, updated, session.personNik);
+      addAuditEvent(d, 'Reset Passphrase', `Pembaruan passphrase Kode Otorisasi DJP untuk ${session.personNik}`);
+    });
+    if (justIssued) setJustIssued(updated);
+    setNewPassphrase('');
+    setConfirmNewPassphrase('');
+    setResetError(null);
+    setResetOpen(false);
+    setResetNotice('Passphrase berhasil diperbarui tanpa menghapus riwayat pekerjaan Anda.');
+  }
+
+  const displayedCred = justIssued ?? (alreadyIssued ? activeCred : null);
+
+  if (displayedCred) {
+    const effectiveProfile = {
+      ...profile,
+      alamat: profile.alamat || alamat.trim(),
+      email: profile.email || email.trim(),
+      phone: profile.phone || phone.trim(),
+    };
+    const isKoDjp = displayedCred.provider === 'KODE_OTORISASI_DJP';
     return (
       <section className="rounded-card bg-white p-5 shadow-card">
         <h1 className="text-lg font-semibold">Permohonan Kode Otorisasi/Sertifikat Digital</h1>
-        <p className="mt-3 rounded-md border border-good/40 bg-[#EAF7EE] px-3 py-2 text-[13px] text-ink">
-          Sertifikat digital sudah terdaftar untuk akun ini.
+        <p className="mt-3 rounded-md border border-good/40 bg-[#EAF7EE] px-3 py-2 text-[13px] font-medium text-good">
+          {justIssued
+            ? 'Sertifikat Digital Berhasil Dibuat! Simpan atau unduh surat penerbitan di bawah ini.'
+            : 'Sertifikat digital sudah terdaftar untuk akun ini.'}
         </p>
-        <div className="mt-4 grid gap-2 text-[13px] sm:grid-cols-2">
-          <ReadRow label="Jenis Sertifikat Digital" value={PROVIDER_OPTIONS.find((p) => p.value === cred.provider)!.label} />
-          <ReadRow label={cred.signerId ? 'ID Penandatangan' : 'Passphrase'} value={cred.signerId ?? '••••••••'} />
-          <ReadRow label="Nomor BPE" value={cred.bpeNumber} />
-          <ReadRow label="Diterbitkan" value={new Date(cred.issuedAt).toLocaleString('id-ID')} />
-        </div>
-        <div className="mt-4 flex gap-2">
-          <button
-            className="btn-secondary"
-            onClick={() => downloadText(`BPE-${cred.bpeNumber}.txt`, buildBpeText(profile, cred))}
-          >
-            Unduh Bukti Tanda Terima
-          </button>
-          <button
-            className="btn-secondary"
-            onClick={() => downloadText(`Surat-Penerbitan-Sertel-${cred.bpeNumber}.txt`, buildSuratText(profile, cred))}
-          >
-            Unduh Surat Penerbitan Sertifikat Digital
-          </button>
-        </div>
-      </section>
-    );
-  }
 
-  if (justIssued) {
-    return (
-      <section className="rounded-card bg-white p-5 shadow-card">
-        <p className="rounded-md border border-good/40 bg-[#EAF7EE] px-3 py-2 text-[13px] font-medium text-good">
-          Sertifikat Digital Berhasil Dibuat!
-        </p>
-        <div className="mt-4 flex gap-2">
+        {isKoDjp && !displayedCred.passphrase && (
+          <p className="mt-3 rounded-md border border-warn/40 bg-[#FFF4E8] px-3 py-2 text-[13px] text-ink">
+            Passphrase Kode Otorisasi DJP belum tercatat pada akun ini. Klik{' '}
+            <strong>Atur Ulang Passphrase</strong> di bawah untuk menetapkan passphrase baru.
+          </p>
+        )}
+
+        {resetNotice && (
+          <p className="mt-3 rounded-md border border-good/40 bg-[#EAF7EE] px-3 py-2 text-[13px] text-good">
+            {resetNotice}
+          </p>
+        )}
+
+        <div className="mt-4 grid gap-3 text-[13px] sm:grid-cols-2">
+          <ReadRow
+            label="Jenis Sertifikat Digital"
+            value={PROVIDER_OPTIONS.find((p) => p.value === displayedCred.provider)?.label ?? displayedCred.provider}
+          />
+          {isKoDjp ? (
+            <div>
+              <p className="text-xxs text-ink-muted">Passphrase Kode Otorisasi DJP</p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                <span className="font-mono font-medium">
+                  {displayedCred.passphrase
+                    ? showIssuedPass
+                      ? displayedCred.passphrase
+                      : '••••••••'
+                    : '(belum diatur)'}
+                </span>
+                {displayedCred.passphrase && (
+                  <>
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 rounded border border-line px-2 py-0.5 text-xxs text-ink-muted hover:bg-canvas hover:text-ink"
+                      onClick={() => setShowIssuedPass((v) => !v)}
+                    >
+                      {showIssuedPass ? <EyeOff size={12} /> : <Eye size={12} />}
+                      {showIssuedPass ? 'Sembunyikan' : 'Lihat'}
+                    </button>
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 rounded border border-line px-2 py-0.5 text-xxs text-ink-muted hover:bg-canvas hover:text-ink"
+                      onClick={() => handleCopyPassphrase(displayedCred.passphrase!)}
+                    >
+                      {copiedPass ? <Check size={12} className="text-good" /> : <Copy size={12} />}
+                      {copiedPass ? 'Tersalin' : 'Salin'}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : (
+            <ReadRow label="ID Penandatangan" value={displayedCred.signerId ?? '—'} />
+          )}
+          <ReadRow label="Nomor BPE" value={displayedCred.bpeNumber} />
+          <ReadRow label="Diterbitkan" value={new Date(displayedCred.issuedAt).toLocaleString('id-ID')} />
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-2">
           <button
-            className="btn-primary"
-            onClick={() => downloadText(`BPE-${justIssued.bpeNumber}.txt`, buildBpeText({ ...profile, alamat, email, phone }, justIssued))}
+            className="btn-secondary"
+            onClick={() => downloadText(`BPE-${displayedCred.bpeNumber}.txt`, buildBpeText(effectiveProfile, displayedCred))}
           >
             Unduh Bukti Tanda Terima
           </button>
           <button
             className="btn-primary"
-            onClick={() => downloadText(`Surat-Penerbitan-Sertel-${justIssued.bpeNumber}.txt`, buildSuratText({ ...profile, alamat, email, phone }, justIssued))}
+            onClick={() =>
+              downloadText(
+                `Surat-Penerbitan-Sertel-${displayedCred.bpeNumber}.txt`,
+                buildSuratText(effectiveProfile, displayedCred),
+              )
+            }
           >
             Unduh Surat Penerbitan Sertifikat Digital
           </button>
+          {isKoDjp && (
+            <button
+              type="button"
+              className="btn-secondary inline-flex items-center gap-1.5"
+              onClick={() => {
+                setResetOpen((v) => !v);
+                setResetError(null);
+                setResetNotice(null);
+              }}
+            >
+              <KeyRound size={14} /> Atur Ulang Passphrase
+            </button>
+          )}
         </div>
+
+        {isKoDjp && resetOpen && (
+          <div className="mt-4 rounded-md border border-line bg-canvas p-4">
+            <p className="text-[13px] font-semibold text-ink">Konfirmasi Atur Ulang Passphrase</p>
+            <p className="mt-1 text-xxs text-ink-muted">
+              Pengaturan ulang ini hanya memperbarui passphrase Kode Otorisasi DJP untuk akun{' '}
+              <span className="font-mono">{session.personNik}</span> dan tidak menghapus data wajib
+              pajak, e-Bupot, e-Faktur, maupun SPT Anda.
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="field-label" htmlFor="new-passphrase">Passphrase Baru</label>
+                <input
+                  id="new-passphrase"
+                  type="password"
+                  className="field-input bg-white"
+                  value={newPassphrase}
+                  onChange={(e) => { setNewPassphrase(e.target.value); setResetError(null); }}
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="confirm-new-passphrase">Ulangi Passphrase Baru</label>
+                <input
+                  id="confirm-new-passphrase"
+                  type="password"
+                  className="field-input bg-white"
+                  value={confirmNewPassphrase}
+                  onChange={(e) => { setConfirmNewPassphrase(e.target.value); setResetError(null); }}
+                />
+              </div>
+            </div>
+            {resetError && <p role="alert" className="mt-2 text-xxs text-bad">{resetError}</p>}
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => handleResetPassphrase(displayedCred)}
+              >
+                Simpan Passphrase Baru
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setResetOpen(false);
+                  setResetError(null);
+                  setNewPassphrase('');
+                  setConfirmNewPassphrase('');
+                }}
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     );
   }
@@ -271,7 +434,23 @@ export default function SertifikatDigitalPage() {
             {provider === 'KODE_OTORISASI_DJP' && (
               <div>
                 <label className="field-label" htmlFor="passphrase">Passphrase</label>
-                <input id="passphrase" type="password" className="field-input" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
+                <div className="relative">
+                  <input
+                    id="passphrase"
+                    type={showInputPass ? 'text' : 'password'}
+                    className="field-input pr-9"
+                    value={passphrase}
+                    onChange={(e) => setPassphrase(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowInputPass((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink"
+                    aria-label={showInputPass ? 'Sembunyikan passphrase' : 'Lihat passphrase'}
+                  >
+                    {showInputPass ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -361,7 +540,13 @@ function buildSuratText(
   profile: { nik: string; nama: string; alamat: string; email: string; phone: string },
   cred: NonNullable<ReturnType<typeof emptyMainAccountProfile>['signingCredential']>,
 ) {
-  const providerLabel = PROVIDER_OPTIONS.find((p) => p.value === cred.provider)!.label;
+  const providerLabel = PROVIDER_OPTIONS.find((p) => p.value === cred.provider)?.label ?? cred.provider;
+  const authLines = cred.signerId
+    ? [`ID Penandatangan   : ${cred.signerId}`]
+    : [
+        'Autentikasi        : Kode Otorisasi DJP (Passphrase)',
+        `Passphrase         : ${cred.passphrase ?? '(belum diatur)'}`,
+      ];
   return [
     'SURAT PENERBITAN SERTIFIKAT DIGITAL',
     '',
@@ -369,9 +554,10 @@ function buildSuratText(
     `NIK/NPWP           : ${profile.nik}`,
     `Nama               : ${profile.nama}`,
     `Jenis Sertifikat   : ${providerLabel}`,
-    cred.signerId ? `ID Penandatangan   : ${cred.signerId}` : 'Autentikasi          : Kode Otorisasi DJP (Passphrase)',
+    ...authLines,
     `Diterbitkan pada   : ${new Date(cred.issuedAt).toLocaleString('id-ID')}`,
     '',
+    'Simpan passphrase di atas untuk menandatangani dokumen e-Bupot dan SPT.',
     'Dokumen ini dibuat oleh simulasi EduTax UNY untuk keperluan praktikum,',
     'bukan dokumen resmi Direktorat Jenderal Pajak.',
   ].join('\n');

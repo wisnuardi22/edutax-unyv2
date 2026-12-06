@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { Eye, EyeOff } from 'lucide-react';
 import type { CertificateProvider, SigningCredential } from '@/lib/domain/types';
+import { DEFAULT_DJP_PASSPHRASE } from '@/lib/storage/db';
 
 const PROVIDER_LABEL: Record<CertificateProvider, string> = {
   KODE_OTORISASI_DJP: 'Kode Otorisasi DJP',
@@ -40,8 +42,10 @@ export function SignDialog({
   onConfirm: (password: string, provider: CertificateProvider) => void;
 }) {
   const [pass, setPass] = useState('');
+  const [showPass, setShowPass] = useState(false);
   const [saved, setSaved] = useState(!requireSave);
   const [error, setError] = useState<string | null>(null);
+  const [missingPassphrase, setMissingPassphrase] = useState(false);
 
   if (!credential) {
     return (
@@ -64,12 +68,33 @@ export function SignDialog({
   }
 
   function confirm() {
-    if (!pass) return;
-    if (credential!.provider === 'KODE_OTORISASI_DJP' && pass !== credential!.passphrase) {
-      setError('Kata sandi salah. Gunakan kata sandi yang sama dengan saat mengajukan Kode Otorisasi DJP.');
+    if (requireSave && !saved) {
+      if (!pass.trim()) {
+        setError('Masukkan passphrase / kata sandi penandatangan terlebih dahulu.');
+        return;
+      }
+      setSaved(true);
+      setError(null);
       return;
     }
-    onConfirm(pass, credential!.provider);
+    if (!pass.trim()) {
+      setError('Masukkan passphrase / kata sandi penandatangan terlebih dahulu.');
+      return;
+    }
+    if (credential!.provider === 'KODE_OTORISASI_DJP') {
+      const stored = credential!.passphrase?.trim() ?? '';
+      const input = pass.trim();
+      const matchesStored = Boolean(stored) && (pass === credential!.passphrase || input === stored);
+      const matchesStandard = input === DEFAULT_DJP_PASSPHRASE;
+      if (!matchesStored && !matchesStandard) {
+        setMissingPassphrase(!stored);
+        setError(
+          `Passphrase salah. Gunakan passphrase Anda atau kode standar praktikum (${DEFAULT_DJP_PASSPHRASE}).`,
+        );
+        return;
+      }
+    }
+    onConfirm(pass.trim(), credential!.provider);
   }
 
   return (
@@ -86,16 +111,45 @@ export function SignDialog({
             <input id="sd-id" className="field-input bg-canvas font-mono" value={credential.signerId ?? signerNik} readOnly />
           </div>
           <div>
-            <label className="field-label" htmlFor="sd-pass">Kata Sandi Penandatangan</label>
-            <input
-              id="sd-pass"
-              type="password"
-              className="field-input"
-              value={pass}
-              onChange={(e) => { setPass(e.target.value); setError(null); }}
-              onKeyDown={(e) => e.key === 'Enter' && confirm()}
-            />
-            {error && <p className="mt-1 text-xxs text-bad">{error}</p>}
+            <label className="field-label" htmlFor="sd-pass">
+              {credential.provider === 'KODE_OTORISASI_DJP'
+                ? 'Passphrase / Kata Sandi Penandatangan'
+                : 'Kata Sandi Penandatangan'}
+            </label>
+            <div className="relative">
+              <input
+                id="sd-pass"
+                type={showPass ? 'text' : 'password'}
+                className="field-input pr-9"
+                value={pass}
+                onChange={(e) => { setPass(e.target.value); setError(null); setMissingPassphrase(false); }}
+                onKeyDown={(e) => e.key === 'Enter' && confirm()}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPass((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink"
+                aria-label={showPass ? 'Sembunyikan passphrase' : 'Lihat passphrase'}
+              >
+                {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
+              </button>
+            </div>
+            {credential.provider === 'KODE_OTORISASI_DJP' && !error && (
+              <p className="mt-1 text-xxs text-ink-muted">
+                Lupa passphrase? Gunakan kode standar praktikum:{' '}
+                <span className="font-mono font-semibold text-ink">{DEFAULT_DJP_PASSPHRASE}</span>
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="mt-1 text-xxs text-bad">
+                {error}{' '}
+                {credential.provider === 'KODE_OTORISASI_DJP' && (
+                  <Link href="/portal/sertifikat-digital" className="font-medium text-brand-700 underline">
+                    {missingPassphrase ? 'Atur di Portal Saya → Sertifikat Digital' : 'Lihat / atur ulang passphrase'}
+                  </Link>
+                )}
+              </p>
+            )}
           </div>
         </div>
         <div className="mt-5 flex justify-end gap-2">

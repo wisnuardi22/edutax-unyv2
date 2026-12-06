@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useDb } from '@/lib/storage/useDb';
-import { nextWithholdingNumber, type Database } from '@/lib/storage/db';
+import { getSigningCredential, nextWithholdingNumber, type Database } from '@/lib/storage/db';
 import {
   BP21_REFERENCE_DOCUMENT_TYPES, BP21_TAX_FACILITY_OPTIONS, BP21_TAX_OBJECTS,
   taxObjectByName, withheldByTaxObject,
@@ -706,7 +706,7 @@ export default function Bp21Page() {
       {signing && (
         <SignDialog
           signerNik={db.session!.personNik}
-          credential={db.mainAccountProfile?.signingCredential ?? null}
+          credential={getSigningCredential(db, db.session?.personNik)}
           onCancel={() => setSigning(false)}
           onConfirm={issue}
         />
