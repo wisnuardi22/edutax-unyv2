@@ -6,7 +6,7 @@ import { useDb } from '@/lib/storage/useDb';
 import { SignDialog } from '@/components/ui/SignDialog';
 import { buildArticleSummary, buildUnifikasiSummary, totalNetPayable, type ArticleSummaryRow } from '@/lib/domain/sptCalc';
 import type { CertificateProvider, DaftarIISetorSendiriRow, SptDoc, SptManualRows } from '@/lib/domain/types';
-import type { Database } from '@/lib/storage/db';
+import { getSigningCredential, type Database } from '@/lib/storage/db';
 import { canDraftSpt, canSignSpt, explainDeniedSpt } from '@/lib/auth/access';
 import { BPPU_ARTICLE_LABEL } from '@/lib/domain/bppu';
 import { BupotAnnex } from '@/components/ui/BupotAnnex';
@@ -434,7 +434,7 @@ export default function SptEditorPage() {
       {signing && (
         <SignDialog
           signerNik={db.session!.personNik}
-          credential={db.mainAccountProfile?.signingCredential ?? null}
+          credential={getSigningCredential(db, db.session?.personNik)}
           requireSave={true}
           onCancel={() => setSigning(false)}
           onConfirm={submit}
@@ -1196,7 +1196,7 @@ function UnifikasiSptView({
       {signing && (
         <SignDialog
           signerNik={db.session!.personNik}
-          credential={db.mainAccountProfile?.signingCredential ?? null}
+          credential={getSigningCredential(db, db.session?.personNik)}
           onCancel={() => setSigning(false)}
           onConfirm={submit}
         />

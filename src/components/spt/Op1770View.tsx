@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import type { useRouter } from 'next/navigation';
 import { Download } from 'lucide-react';
 import type { Database } from '@/lib/storage/db';
-import { addAuditEvent } from '@/lib/storage/db';
+import { addAuditEvent, getSigningCredential } from '@/lib/storage/db';
 import { SignDialog } from '@/components/ui/SignDialog';
 import { buildOp1770Summary, PTKP_ANNUAL } from '@/lib/domain/op1770';
 import { downloadBillingPdf } from '@/lib/domain/billingPdf';
@@ -617,7 +617,7 @@ export function Op1770SptView({
       {signing && (
         <SignDialog
           signerNik={db.session!.personNik}
-          credential={db.mainAccountProfile?.signingCredential ?? null}
+          credential={getSigningCredential(db, db.session?.personNik)}
           requireSave={true}
           onCancel={() => setSigning(false)}
           onConfirm={submit}

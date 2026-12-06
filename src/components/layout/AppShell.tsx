@@ -181,6 +181,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // terjadi di Coretax asli karena PIC selalu otomatis terisi saat registrasi,
   // tapi di sini disengaja kosong sebagai bahan latihan).
   const visibleEntities = db.entities.filter((e) => {
+    if (session?.isInstructor) return true;
     if (e.tin === SEED_ENTITY.tin) return true;
     const parties = db.relatedParties.filter((p) => p.entityTin === e.tin);
     if (parties.length === 0) return true;
@@ -214,6 +215,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Edu<span className="text-brand-200">Tax</span>
             </span>
             <span className="rounded bg-white/10 px-2 py-0.5 text-xxs">{t('app.academic')}</span>
+            {session.isInstructor && (
+              <span className="rounded bg-accent px-2 py-0.5 text-xxs font-bold text-ink">
+                USER INSTRUKTUR: {session.personName}
+              </span>
+            )}
           </Link>
 
           {/*
@@ -287,6 +293,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link href="/buku-besar" className="rounded px-2.5 py-1.5 hover:bg-white/10">{t('nav.ledger')}</Link>
           <Link href="/layanan" className="rounded px-2.5 py-1.5 hover:bg-white/10">{t('nav.services')}</Link>
           <Link href="/manajemen-akses" className="rounded px-2.5 py-1.5 hover:bg-white/10">{t('nav.access')}</Link>
+          <Link
+            href="/instruktur"
+            className={`rounded px-2.5 py-1.5 hover:bg-white/10 ${session.isInstructor ? 'font-semibold text-accent' : ''}`}
+          >
+            {session.isInstructor ? 'Panel Instruktur & Penilaian (PDF)' : 'Rekap & Ekspor PDF'}
+          </Link>
         </nav>
       </header>
 

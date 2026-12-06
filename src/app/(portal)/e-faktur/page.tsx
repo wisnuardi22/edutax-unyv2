@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { CheckSquare, Download, FilePlus2, Hash, Pencil, RefreshCw, RotateCcw, Trash2, XCircle } from 'lucide-react';
 import { useDb } from '@/lib/storage/useDb';
-import { addAuditEvent, nextReturnNumber, nextTaxInvoiceNumber } from '@/lib/storage/db';
+import { addAuditEvent, getSigningCredential, nextReturnNumber, nextTaxInvoiceNumber } from '@/lib/storage/db';
 import { canDraftInvoice, canSignInvoice, explainDenied } from '@/lib/auth/access';
 import { computeInvoiceItem, EFAKTUR_TRANSACTION_CODES, summarizeInvoiceItems } from '@/lib/domain/efaktur';
 import { downloadTaxInvoicePdf } from '@/lib/domain/taxPdf';
@@ -1037,7 +1037,7 @@ export default function EFakturPage() {
       {signingInvoiceId && (
         <SignDialog
           signerNik={db.session!.personNik}
-          credential={db.mainAccountProfile?.signingCredential ?? null}
+          credential={getSigningCredential(db, db.session?.personNik)}
           requireSave={true}
           onCancel={() => setSigningInvoiceId(null)}
           onConfirm={signAndApproveInvoice}
