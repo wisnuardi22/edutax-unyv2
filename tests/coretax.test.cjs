@@ -13,8 +13,9 @@ const assert = require('node:assert/strict');
 const { computeInvoiceItem, summarizeInvoiceItems } = require('../src/lib/domain/efaktur.ts');
 const { buildPpn1111Summary } = require('../src/lib/domain/ppn1111.ts');
 const { buildOp1770Summary, computePasal17Tax, computeUmkmFinalTaxOp } = require('../src/lib/domain/op1770.ts');
+const { buildBadan1771Summary } = require('../src/lib/domain/badan1771.ts');
 const { generateUnderOverPaymentPdf } = require('../src/lib/domain/taxPdf.ts');
-const { emptyManualRows, emptyOp1770Data, emptyPpn1111Data } = require('../src/lib/domain/types.ts');
+const { emptyBadan1771Data, emptyManualRows, emptyOp1770Data, emptyPpn1111Data } = require('../src/lib/domain/types.ts');
 
 test('e-Faktur PMK 131/2024 computes DPP Nilai Lain 11/12 and 12% PPN (11% effective)', () => {
   const item = computeInvoiceItem({
@@ -140,4 +141,43 @@ test('generateUnderOverPaymentPdf emits valid PDF header and EOF', () => {
   assert.ok(text.startsWith('%PDF-1.4'));
   assert.ok(text.includes('LEBIH BAYAR'));
   assert.ok(text.trimEnd().endsWith('%%EOF'));
+});
+
+test('Badan 1771 computes fiscal reconciliation, Pasal 31E facility, and PPh 29', () => {
+  const spt = {
+    id: 'badan1', kind: 'BADAN_1771', model: 'NORMAL', pembetulanKe: 0,
+    entityTin: '0012345678910000', taxPeriodMonth: 12, taxPeriodYear: 2025, status: 'KONSEP',
+    manualArticle21: emptyManualRows(), manualArticle26: emptyManualRows(),
+    daftarIISendiri: [], daftarIIKumulatif: [],
+    badan1771: {
+      ...emptyBadan1771Data(),
+      skemaTarif: 'PASAL_31E',
+      peredaranBruto: 6_000_000_000,
+      hpp: 4_000_000_000,
+      biayaGaji: 800_000_000,
+      penghasilanLuarUsaha: 50_000_000,
+      koreksiPositif: [
+        { id: 'kp1', uraian: 'Sanksi Pajak', pasalDasar: 'Pasal 9', jumlah: 25_000_000 },
+        { id: 'kp2', uraian: 'Biaya Jamuan', pasalDasar: 'Pasal 9', jumlah: 75_000_000 },
+      ],
+      koreksiNegatif: [
+        { id: 'kn1', uraian: 'Bunga Deposito', pasalDasar: 'Pasal 4(2)', jumlah: 50_000_000 },
+        { id: 'kn2', uraian: 'Selisih Penyusutan', pasalDasar: 'Pasal 11', jumlah: 20_000_000 },
+      ],
+      kompensasiKerugian: 80_000_000,
+      kreditPph22: 18_400_000,
+      kreditPph23: 12_000_000,
+      angsuranPph25: 108_000_000,
+    },
+  };
+  const sum = buildBadan1771Summary(spt);
+  assert.equal(sum.labaBersihKomersial, 1_250_000_000);
+  assert.equal(sum.penghasilanNetoFiskal, 1_280_000_000);
+  assert.equal(sum.pkp, 1_200_000_000);
+  assert.equal(sum.tax.pkpFasilitas, 960_000_000);
+  assert.equal(sum.tax.pphFasilitas, 105_600_000);
+  assert.equal(sum.tax.pphNonFasilitas, 52_800_000);
+  assert.equal(sum.tax.totalPphTerutang, 158_400_000);
+  assert.equal(sum.kurangLebihBayar, 20_000_000);
+  assert.equal(sum.statusHasil, 'KURANG_BAYAR');
 });

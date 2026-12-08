@@ -3,11 +3,12 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useDb } from '@/lib/storage/useDb';
-import { emptyManualRows, emptyOp1770Data, emptyPpn1111Data, type SptDoc, type SptKind, type SptStatus } from '@/lib/domain/types';
+import { emptyBadan1771Data, emptyManualRows, emptyOp1770Data, emptyPpn1111Data, type SptDoc, type SptKind, type SptStatus } from '@/lib/domain/types';
 import { canDraftSpt, canSignSpt, explainDeniedSpt, filterVisibleSpts } from '@/lib/auth/access';
 import { buildArticleSummary, buildUnifikasiSummary, totalNetPayable } from '@/lib/domain/sptCalc';
 import { buildPpn1111Summary } from '@/lib/domain/ppn1111';
 import { buildOp1770Summary } from '@/lib/domain/op1770';
+import { buildBadan1771Summary } from '@/lib/domain/badan1771';
 import { printAsPdf } from '@/lib/storage/csv';
 import { downloadUnderOverPaymentPdf } from '@/lib/domain/taxPdf';
 import { Download, Eye, FileCheck2, FileText, Pencil, Trash2 } from 'lucide-react';
@@ -38,6 +39,7 @@ function sptTypeLabel(kind: SptKind): { short: string; full: string } {
   if (kind === 'PPH_UNIFIKASI') return { short: 'PPh Unifikasi', full: 'SPT Masa PPh Unifikasi' };
   if (kind === 'PPN_1111') return { short: 'PPN (1111)', full: 'SPT Masa PPN (Formulir 1111)' };
   if (kind === 'OP_1770') return { short: 'PPh OP (1770)', full: 'SPT Tahunan Orang Pribadi (1770)' };
+  if (kind === 'BADAN_1771') return { short: 'PPh Badan (1771)', full: 'SPT Tahunan Wajib Pajak Badan (1771)' };
   return { short: 'PPh Pasal 21/26 (1721)', full: 'SPT Masa PPh Pasal 21/26 (1721)' };
 }
 
@@ -71,8 +73,10 @@ export default function SptListPage() {
   const canSignPpn = !isMainAccount && canSignSpt(db.roleAssignments, db.session!, 'PPN_1111', db.relatedParties);
   const canDraftOp = canDraftSpt(db.roleAssignments, db.session!, 'OP_1770', db.relatedParties);
   const canSignOp = canSignSpt(db.roleAssignments, db.session!, 'OP_1770', db.relatedParties);
-  const canDraftSptRole = canDraft21 || canDraftUnif || canDraftPpn || canDraftOp;
-  const canSignSptRole = canSign21 || canSignUnif || canSignPpn || canSignOp;
+  const canDraftBadan = !isMainAccount && canDraftSpt(db.roleAssignments, db.session!, 'BADAN_1771', db.relatedParties);
+  const canSignBadan = !isMainAccount && canSignSpt(db.roleAssignments, db.session!, 'BADAN_1771', db.relatedParties);
+  const canDraftSptRole = canDraft21 || canDraftUnif || canDraftPpn || canDraftOp || canDraftBadan;
+  const canSignSptRole = canSign21 || canSignUnif || canSignPpn || canSignOp || canSignBadan;
 
   if (!canDraftSptRole && !canSignSptRole) {
     return (
@@ -95,7 +99,7 @@ export default function SptListPage() {
     const wpName = entity?.name ?? db.session?.personName ?? '-';
     const wpAddr = entity?.address ?? db.mainAccountProfile?.alamat ?? '-';
     const modelStr = s.model === 'NORMAL' ? 'Normal' : `Pembetulan ke-${s.pembetulanKe}`;
-    const masa = s.kind === 'OP_1770' ? `Tahun Pajak ${s.taxPeriodYear}` : `${MONTHS[s.taxPeriodMonth - 1]} ${s.taxPeriodYear}`;
+    const masa = s.kind === 'OP_1770' || s.kind === 'BADAN_1771' ? `Tahun Pajak ${s.taxPeriodYear}` : `${MONTHS[s.taxPeriodMonth - 1]} ${s.taxPeriodYear}`;
 
     if (s.kind === 'PPN_1111') {
       const sum = buildPpn1111Summary(s, db.taxInvoices, db.taxInvoiceReturns);
@@ -126,6 +130,22 @@ export default function SptListPage() {
       });
       return;
     }
+    if (s.kind === 'BADAN_1771') {
+      const sum = buildBadan1771Summary(s);
+      downloadUnderOverPaymentPdf({
+        sptId: s.id, jenisSpt: sptTypeLabel(s.kind).full, masaPajak: masa, model: modelStr,
+        taxpayerTin: s.entityTin, taxpayerName: wpName, taxpayerAddress: wpAddr, balance: sum.kurangLebihBayar,
+        rincian: [
+          { uraian: 'Penghasilan Neto Fiskal', nilai: `Rp ${sum.penghasilanNetoFiskal.toLocaleString('id-ID')}` },
+          { uraian: 'Penghasilan Kena Pajak (PKP)', nilai: `Rp ${sum.pkp.toLocaleString('id-ID')}` },
+          { uraian: 'PPh Badan Terutang', nilai: `Rp ${sum.tax.totalPphTerutang.toLocaleString('id-ID')}` },
+          { uraian: 'Total Kredit Pajak', nilai: `Rp ${sum.totalKreditPajak.toLocaleString('id-ID')}` },
+        ],
+        tindakLanjut: sum.kurangLebihBayar > 0 ? 'Kurang Bayar PPh Pasal 29 (KAP 411126-200)' : sum.kurangLebihBayar < 0 ? 'Lebih Bayar PPh Pasal 28A' : 'Nihil',
+        kodeBilling: s.billing?.kodeBilling, statusSpt: s.status,
+      });
+      return;
+    }
     const bal = s.kind === 'PPH_UNIFIKASI'
       ? buildUnifikasiSummary(s, db.bupots).grandTotal
       : buildArticleSummary(s, db.bupots, '21').balance + buildArticleSummary(s, db.bupots, '26').balance;
@@ -142,7 +162,7 @@ export default function SptListPage() {
   function downloadInduk(sptId: string) {
     const s = db.spts.find((x) => x.id === sptId);
     if (!s) return;
-    if (s.kind === 'PPN_1111' || s.kind === 'OP_1770') {
+    if (s.kind === 'PPN_1111' || s.kind === 'OP_1770' || s.kind === 'BADAN_1771') {
       downloadStatusKbLb(s);
       return;
     }
@@ -259,7 +279,7 @@ export default function SptListPage() {
                 <tr key={s.id}>
                   <td>{sptTypeLabel(s.kind).short}</td>
                   <td>{sptTypeLabel(s.kind).full}</td>
-                  <td>{s.kind === 'OP_1770' ? `Tahun ${s.taxPeriodYear}` : `${MONTHS[s.taxPeriodMonth - 1]} ${s.taxPeriodYear}`}</td>
+                  <td>{s.kind === 'OP_1770' || s.kind === 'BADAN_1771' ? `Tahun ${s.taxPeriodYear}` : `${MONTHS[s.taxPeriodMonth - 1]} ${s.taxPeriodYear}`}</td>
                   <td>{s.model === 'NORMAL' ? 'Normal' : `Pembetulan ke-${s.pembetulanKe}`}</td>
                   <td className="flex gap-2">
                     <button
@@ -306,6 +326,7 @@ export default function SptListPage() {
           canDraftUnif={canDraftUnif}
           canDraftPpn={canDraftPpn}
           canDraftOp={canDraftOp}
+          canDraftBadan={canDraftBadan}
           onClose={() => setWizardOpen(false)}
           onCreated={(id) => { setWizardOpen(false); router.push(`/spt/${id}`); }}
         />
@@ -320,6 +341,7 @@ function CreateWizard({
   canDraftUnif,
   canDraftPpn,
   canDraftOp,
+  canDraftBadan,
   onClose,
   onCreated,
 }: {
@@ -328,6 +350,7 @@ function CreateWizard({
   canDraftUnif: boolean;
   canDraftPpn: boolean;
   canDraftOp: boolean;
+  canDraftBadan: boolean;
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
@@ -339,9 +362,10 @@ function CreateWizard({
   const [year, setYear] = useState(now.getFullYear());
   const [model, setModel] = useState<'NORMAL' | 'PEMBETULAN'>('NORMAL');
 
+  const isAnnual = jenisPajak === 'OP_1770' || jenisPajak === 'BADAN_1771';
   const existingForPeriod = db.spts.filter(
     (s) => s.entityTin === entityTin && s.kind === jenisPajak
-      && (jenisPajak === 'OP_1770' ? s.taxPeriodYear === year : s.taxPeriodMonth === month && s.taxPeriodYear === year)
+      && (isAnnual ? s.taxPeriodYear === year : s.taxPeriodMonth === month && s.taxPeriodYear === year)
       && s.status !== 'DIBATALKAN',
   );
   const pembetulanKe = existingForPeriod.filter((s) => s.model === 'PEMBETULAN').length + 1;
@@ -356,7 +380,7 @@ function CreateWizard({
         model,
         pembetulanKe: model === 'PEMBETULAN' ? pembetulanKe : 0,
         entityTin,
-        taxPeriodMonth: kind === 'OP_1770' ? 12 : month,
+        taxPeriodMonth: kind === 'OP_1770' || kind === 'BADAN_1771' ? 12 : month,
         taxPeriodYear: year,
         status: 'KONSEP',
         manualArticle21: emptyManualRows(),
@@ -365,6 +389,7 @@ function CreateWizard({
         daftarIIKumulatif: [],
         ppn1111: kind === 'PPN_1111' ? emptyPpn1111Data() : undefined,
         op1770: kind === 'OP_1770' ? emptyOp1770Data() : undefined,
+        badan1771: kind === 'BADAN_1771' ? emptyBadan1771Data() : undefined,
         declaration: { agreed: false, signedAs: 'TAXPAYER', signerName: '' },
         signature: null,
         billing: null,
@@ -439,6 +464,16 @@ function CreateWizard({
               >
                 SPT Tahunan Orang Pribadi (1770)
               </button>
+              <button
+                onClick={() => canDraftBadan && setJenisPajak('BADAN_1771')}
+                disabled={!canDraftBadan}
+                title={!canDraftBadan ? 'Aktifkan akun Badan (impersonating) terlebih dahulu' : undefined}
+                className={`rounded-md border p-3 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-40 sm:col-span-2 ${
+                  jenisPajak === 'BADAN_1771' ? 'border-brand-500 bg-brand-50' : 'border-line'
+                }`}
+              >
+                SPT Tahunan Wajib Pajak Badan (1771)
+              </button>
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <button className="btn-secondary" onClick={onClose}>Tutup</button>
@@ -454,7 +489,7 @@ function CreateWizard({
               Jenis Surat Pemberitahuan Pajak: {sptTypeLabel((jenisPajak || 'PPH_21_26') as SptKind).full}
             </p>
             <div className="mt-3 grid max-w-sm grid-cols-2 gap-3">
-              {jenisPajak !== 'OP_1770' && (
+              {!isAnnual && (
                 <select className="field-input" value={month} onChange={(e) => setMonth(+e.target.value)}>
                   {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
                 </select>
@@ -473,7 +508,7 @@ function CreateWizard({
             <p className="text-[13px] font-medium">Langkah 3. Pilih Jenis SPT</p>
             <p className="mt-1 text-[13px] text-ink-muted">
               Jenis Surat Pemberitahuan Pajak: {sptTypeLabel((jenisPajak || 'PPH_21_26') as SptKind).full}<br />
-              Periode dan Tahun Pajak: {jenisPajak === 'OP_1770' ? `Tahun ${year}` : `${MONTHS[month - 1]} ${year}`}
+              Periode dan Tahun Pajak: {isAnnual ? `Tahun ${year}` : `${MONTHS[month - 1]} ${year}`}
             </p>
             <div className="mt-3 max-w-sm">
               <label className="field-label" htmlFor="model">Model SPT</label>

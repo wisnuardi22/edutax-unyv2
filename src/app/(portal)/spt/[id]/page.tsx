@@ -14,6 +14,7 @@ import { downloadBillingPdf } from '@/lib/domain/billingPdf';
 import { downloadUnderOverPaymentPdf } from '@/lib/domain/taxPdf';
 import { Ppn1111SptView } from '@/components/spt/Ppn1111View';
 import { Op1770SptView } from '@/components/spt/Op1770View';
+import { Badan1771SptView } from '@/components/spt/Badan1771View';
 import { Download } from 'lucide-react';
 
 /**
@@ -89,6 +90,19 @@ export default function SptEditorPage() {
   if (spt.kind === 'OP_1770') {
     return (
       <Op1770SptView
+        spt={spt}
+        db={db}
+        mutate={mutate}
+        router={router}
+        canDraftSptRole={canDraftSptRole}
+        canSignSptRole={canSignSptRole}
+      />
+    );
+  }
+
+  if (spt.kind === 'BADAN_1771') {
+    return (
+      <Badan1771SptView
         spt={spt}
         db={db}
         mutate={mutate}

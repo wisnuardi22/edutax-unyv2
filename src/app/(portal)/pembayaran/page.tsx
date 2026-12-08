@@ -10,6 +10,7 @@ import { downloadUnderOverPaymentPdf } from '@/lib/domain/taxPdf';
 import { buildArticleSummary, buildUnifikasiSummary, totalNetPayable } from '@/lib/domain/sptCalc';
 import { buildPpn1111Summary } from '@/lib/domain/ppn1111';
 import { buildOp1770Summary } from '@/lib/domain/op1770';
+import { buildBadan1771Summary } from '@/lib/domain/badan1771';
 import type { BillingRecord, PbkRequest, SptDoc } from '@/lib/domain/types';
 
 type PaymentTab = 'MANDIRI' | 'TAGIHAN' | 'AKTIF' | 'RIWAYAT' | 'PBK';
@@ -34,6 +35,7 @@ function sptPayableAmount(spt: SptDoc, db: ReturnType<typeof useDb>['db']): numb
   if (spt.kind === 'PPH_21_26') return totalNetPayable(spt, db.bupots);
   if (spt.kind === 'PPH_UNIFIKASI') return buildUnifikasiSummary(spt, db.bupots).grandTotal;
   if (spt.kind === 'PPN_1111') return Math.max(0, buildPpn1111Summary(spt, db.taxInvoices, db.taxInvoiceReturns).kurangLebihBayar);
+  if (spt.kind === 'BADAN_1771') return Math.max(0, buildBadan1771Summary(spt).kurangLebihBayar);
   return Math.max(0, buildOp1770Summary(spt, db.bupots).kurangLebihBayar);
 }
 
@@ -41,6 +43,7 @@ function sptDefaultKapKjs(kind: SptDoc['kind']): string {
   if (kind === 'PPH_21_26') return '411121-100';
   if (kind === 'PPN_1111') return '411211-100';
   if (kind === 'OP_1770') return '411125-200';
+  if (kind === 'BADAN_1771') return '411126-200';
   return '411124-100';
 }
 

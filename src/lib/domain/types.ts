@@ -113,7 +113,7 @@ export interface BupotDoc {
   fields: Record<string, unknown>;
 }
 
-export type SptKind = 'PPH_21_26' | 'PPH_UNIFIKASI' | 'PPN_1111' | 'OP_1770';
+export type SptKind = 'PPH_21_26' | 'PPH_UNIFIKASI' | 'PPN_1111' | 'OP_1770' | 'BADAN_1771';
 
 /**
  * Lima status persis lima menu di sidebar "Surat Pemberitahuan (SPT)"
@@ -279,6 +279,76 @@ export function emptyOp1770Data(): SptOp1770Data {
   };
 }
 
+export interface SptBadanCorrectionRow {
+  id: string;
+  uraian: string;
+  pasalDasar: string;
+  jumlah: number;
+}
+
+export interface SptBadanShareholderRow {
+  id: string;
+  nama: string;
+  npwpNik: string;
+  jabatan: string;
+  persenSaham: number;
+  modalDisetor: number;
+}
+
+export type BadanTarifScheme = 'PASAL_31E' | 'UMUM_22';
+
+export interface SptBadan1771Data {
+  skemaTarif: BadanTarifScheme;
+  peredaranBruto: number;
+  hpp: number;
+  biayaGaji: number;
+  biayaSewa: number;
+  biayaPenyusutan: number;
+  biayaPemasaran: number;
+  biayaOperasionalLain: number;
+  penghasilanLuarUsaha: number;
+  biayaLuarUsaha: number;
+  koreksiPositif: SptBadanCorrectionRow[];
+  koreksiNegatif: SptBadanCorrectionRow[];
+  kompensasiKerugian: number;
+  kreditPph22: number;
+  kreditPph23: number;
+  kreditPph24: number;
+  angsuranPph25: number;
+  penghasilanFinal: number;
+  pphFinalTerutang: number;
+  penghasilanBukanObjek: number;
+  pengurusSaham: SptBadanShareholderRow[];
+  lebihBayarAction: 'RESTITUSI' | 'KOMPENSASI';
+}
+
+export function emptyBadan1771Data(): SptBadan1771Data {
+  return {
+    skemaTarif: 'PASAL_31E',
+    peredaranBruto: 0,
+    hpp: 0,
+    biayaGaji: 0,
+    biayaSewa: 0,
+    biayaPenyusutan: 0,
+    biayaPemasaran: 0,
+    biayaOperasionalLain: 0,
+    penghasilanLuarUsaha: 0,
+    biayaLuarUsaha: 0,
+    koreksiPositif: [],
+    koreksiNegatif: [],
+    kompensasiKerugian: 0,
+    kreditPph22: 0,
+    kreditPph23: 0,
+    kreditPph24: 0,
+    angsuranPph25: 0,
+    penghasilanFinal: 0,
+    pphFinalTerutang: 0,
+    penghasilanBukanObjek: 0,
+    pengurusSaham: [],
+    lebihBayarAction: 'RESTITUSI',
+  };
+}
+
 export interface SptDoc {
   id: string;
   kind: SptKind;
@@ -298,6 +368,8 @@ export interface SptDoc {
   ppn1111?: SptPpn1111Data;
   /** Khusus kind OP_1770. */
   op1770?: SptOp1770Data;
+  /** Khusus kind BADAN_1771. */
+  badan1771?: SptBadan1771Data;
   declaration: Declaration;
   signature: SignatureLog | null;
   billing: BillingInfo | null;
