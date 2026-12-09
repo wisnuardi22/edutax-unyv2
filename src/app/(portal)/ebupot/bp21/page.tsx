@@ -13,6 +13,7 @@ import { SignDialog } from '@/components/ui/SignDialog';
 import { canDraft, canSign, explainDenied, filterVisibleBupots } from '@/lib/auth/access';
 import { ImportMenuButton } from '@/components/ui/ImportMenuButton';
 import { ExportIconRow } from '@/components/ui/ExportIconRow';
+import { PracticumGuide } from '@/components/ui/PracticumGuide';
 import {
   csvRowsToRecords, downloadCsv, downloadExcelTemplate, downloadXls, parseSpreadsheetXml, pickCsvFile, printAsPdf,
 } from '@/lib/storage/csv';
@@ -412,6 +413,9 @@ export default function Bp21Page() {
       </aside>
 
       <section className="min-w-0 rounded-card bg-white p-4 shadow-card">
+        <div className="mb-4">
+          <PracticumGuide moduleId="modul-4" />
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-semibold">EBUPOT BP21 — {TABS.find((t) => t.key === tab)!.label}</h1>
           <div className="ml-auto flex gap-2">

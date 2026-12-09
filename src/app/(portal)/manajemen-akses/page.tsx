@@ -7,6 +7,7 @@ import { addAuditEvent } from '@/lib/storage/db';
 import { ROLE_GROUPS, ROLE_LABELS } from '@/lib/domain/roles';
 import type { RoleCode } from '@/lib/domain/roles';
 import { ExportIconRow } from '@/components/ui/ExportIconRow';
+import { PracticumGuide } from '@/components/ui/PracticumGuide';
 import { downloadCsv, downloadXls, printAsPdf } from '@/lib/storage/csv';
 
 /**
@@ -46,6 +47,7 @@ export default function ManajemenAksesPage() {
 
   return (
     <div className="space-y-4">
+      <PracticumGuide moduleId="modul-1" />
       <TutorialPanel entityTin={entityTin} />
       <nav className="flex flex-wrap gap-1 rounded-card bg-white p-2 shadow-card">
         {TABS.map((t) => (

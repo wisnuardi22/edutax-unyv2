@@ -12,6 +12,7 @@ export const INSTRUCTOR_SEED = { nik: '0099887766550000', name: 'Norviana' };
 export const PRACTICE_PERSON_SEEDS = [
   {
     nik: '1871121205870009',
+    npwp16: '1871121205870009',
     nama: 'Ramda',
     alamat: 'Jl. Pendidikan No. 1, Yogyakarta',
     negara: 'Indonesia',
@@ -23,14 +24,16 @@ export const PRACTICE_PERSON_SEEDS = [
     statusPegawai: 'Pegawai Tetap',
     nip: '198507012010011001',
     golongan: 'IIIa',
+    gajiBulanan: 10_000_000,
     employerTin: '0012345678910000',
   },
   {
     nik: '3404051503890002',
-    nama: 'Siti Nurhaliza',
+    npwp16: '3404051503890002',
+    nama: 'Siti Rahmawati',
     alamat: 'Jl. Kaliurang No. 12, Sleman',
     negara: 'Indonesia',
-    email: 'siti.nurhaliza@edutax.ac.id',
+    email: 'siti.rahmawati@edutax.ac.id',
     phone: '081234567891',
     gender: 'Wanita',
     jabatan: 'Kepala Bagian Umum',
@@ -38,10 +41,12 @@ export const PRACTICE_PERSON_SEEDS = [
     statusPegawai: 'PNS',
     nip: '198903152012022002',
     golongan: 'IIIb',
+    gajiBulanan: 12_500_000,
     employerTin: '0012345678910000',
   },
   {
     nik: '3471081108920003',
+    npwp16: '3471081108920003',
     nama: 'Budi Santoso',
     alamat: 'Jl. Malioboro No. 45, Yogyakarta',
     negara: 'Indonesia',
@@ -53,10 +58,12 @@ export const PRACTICE_PERSON_SEEDS = [
     statusPegawai: 'Pegawai Tetap',
     nip: '199208112015011003',
     golongan: 'IIa',
+    gajiBulanan: 8_500_000,
     employerTin: '0012345678910000',
   },
   {
     nik: '3372022009910004',
+    npwp16: '3372022009910004',
     nama: 'Dewi Kusuma',
     alamat: 'Jl. Slamet Riyadi No. 78, Surakarta',
     negara: 'Indonesia',
@@ -68,10 +75,12 @@ export const PRACTICE_PERSON_SEEDS = [
     statusPegawai: 'Pegawai Tetap',
     nip: '199109202016022004',
     golongan: 'IIIa',
+    gajiBulanan: 9_500_000,
     employerTin: '0012345678910000',
   },
   {
     nik: '3578040207880005',
+    npwp16: '3578040207880005',
     nama: 'Ahmad Fauzi',
     alamat: 'Jl. Diponegoro No. 5, Surabaya',
     negara: 'Indonesia',
@@ -83,10 +92,12 @@ export const PRACTICE_PERSON_SEEDS = [
     statusPegawai: 'PNS',
     nip: '198804072009011005',
     golongan: 'IVa',
+    gajiBulanan: 15_000_000,
     employerTin: '0012345678910000',
   },
   {
     nik: '3216091412870006',
+    npwp16: '3216091412870006',
     nama: 'Rina Marlina',
     alamat: 'Jl. Ahmad Yani No. 23, Bogor',
     negara: 'Indonesia',
@@ -98,10 +109,12 @@ export const PRACTICE_PERSON_SEEDS = [
     statusPegawai: 'Pegawai Tetap',
     nip: '198712142011022006',
     golongan: 'IIb',
+    gajiBulanan: 7_500_000,
     employerTin: '0012345678910000',
   },
   {
     nik: '3175051006950007',
+    npwp16: '3175051006950007',
     nama: 'Hendra Wijaya',
     alamat: 'Jl. Fatmawati No. 67, Jakarta Selatan',
     negara: 'Indonesia',
@@ -111,10 +124,12 @@ export const PRACTICE_PERSON_SEEDS = [
     jabatan: 'Pensiunan Staf',
     ptkp: 'K/0',
     statusPegawai: 'Pensiunan',
+    gajiBulanan: 5_000_000,
     employerTin: '0012345678910000',
   },
   {
     nik: '3273010311930008',
+    npwp16: '3273010311930008',
     nama: 'Maya Sari',
     alamat: 'Jl. Braga No. 34, Bandung',
     negara: 'Indonesia',
@@ -124,6 +139,7 @@ export const PRACTICE_PERSON_SEEDS = [
     jabatan: 'Konsultan Pajak',
     ptkp: 'TK/0',
     statusPegawai: 'Bukan Pegawai',
+    gajiBulanan: 25_000_000,
     employerTin: '0012345678910000',
   },
   {
@@ -141,6 +157,7 @@ export const PRACTICE_PERSON_SEEDS = [
     statusPegawai: 'Pegawai Tetap',
     nip: '200001012021011009',
     golongan: '-',
+    gajiBulanan: 30_000_000,
     employerTin: '0012345678910000',
   },
   {
@@ -151,6 +168,39 @@ export const PRACTICE_PERSON_SEEDS = [
     negara: 'Indonesia',
     employerTin: '0012345678910000',
     padan: false,
+  },
+] as const;
+
+export const PRACTICE_VENDOR_SEEDS = [
+  {
+    tin: '0134567890123000',
+    name: 'PT SUMBER MAKMUR ELEKTRONIK',
+    address: 'Jl. Gajah Mada No. 88, Jakarta Barat',
+    peran: 'Vendor / PKP Penjual (Faktur Masukan)',
+  },
+  {
+    tin: '0245678901234000',
+    name: 'CV GRAHA KOMPUTINDO JAYA',
+    address: 'Jl. Gejayan No. 14, Sleman, DIY',
+    peran: 'Vendor Jasa IT / PKP Penjual (Faktur Masukan)',
+  },
+  {
+    tin: '0123456789012000',
+    name: 'PT MAJU BERSAMA',
+    address: 'Jl. HR Rasuna Said Kav. 10, Jakarta Selatan',
+    peran: 'Pelanggan / PKP Pembeli (Faktur Keluaran)',
+  },
+  {
+    tin: '0234567890123000',
+    name: 'CV SENTOSA ABADI',
+    address: 'Jl. Pemuda No. 45, Semarang',
+    peran: 'Pelanggan / PKP Pembeli (Faktur Keluaran)',
+  },
+  {
+    tin: '0356789012345000',
+    name: 'PT MITRA JAYA LOGISTIK',
+    address: 'Jl. Perak Timur No. 120, Surabaya',
+    peran: 'Vendor Logistik / PKP Penjual (Faktur Masukan)',
   },
 ] as const;
 

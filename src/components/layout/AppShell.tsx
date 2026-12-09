@@ -286,6 +286,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <nav className="flex flex-wrap items-center gap-1 border-t border-white/10 bg-brand-900 px-3 py-1.5 text-[13px]">
           <NavDropdown label={t('nav.portal')} href="/portal" items={PORTAL_NAV_MENU} />
+          <Link href="/praktikum" className="rounded px-2.5 py-1.5 font-medium text-accent hover:bg-white/10">Modul Praktikum</Link>
           <Link href="/e-faktur" className="rounded px-2.5 py-1.5 hover:bg-white/10">{t('nav.efaktur')}</Link>
           <NavDropdown label={t('nav.ebupot')} href="/ebupot/bpmp" items={EBUPOT_MENU} />
           <Link href="/spt" className="rounded px-2.5 py-1.5 hover:bg-white/10">{t('nav.spt')}</Link>

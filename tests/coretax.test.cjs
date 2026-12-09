@@ -14,6 +14,8 @@ const { computeInvoiceItem, summarizeInvoiceItems } = require('../src/lib/domain
 const { buildPpn1111Summary } = require('../src/lib/domain/ppn1111.ts');
 const { buildOp1770Summary, computePasal17Tax, computeUmkmFinalTaxOp } = require('../src/lib/domain/op1770.ts');
 const { buildBadan1771Summary } = require('../src/lib/domain/badan1771.ts');
+const { PRACTICUM_MODULES } = require('../src/lib/domain/practicumModules.ts');
+const { PRACTICE_PERSON_SEEDS } = require('../src/lib/domain/portal.ts');
 const { generateUnderOverPaymentPdf } = require('../src/lib/domain/taxPdf.ts');
 const { emptyBadan1771Data, emptyManualRows, emptyOp1770Data, emptyPpn1111Data } = require('../src/lib/domain/types.ts');
 
@@ -180,4 +182,11 @@ test('Badan 1771 computes fiscal reconciliation, Pasal 31E facility, and PPh 29'
   assert.equal(sum.tax.totalPphTerutang, 158_400_000);
   assert.equal(sum.kurangLebihBayar, 20_000_000);
   assert.equal(sum.statusHasil, 'KURANG_BAYAR');
+});
+
+test('Practicum modules define all 5 modules and consistent employee seeds', () => {
+  assert.equal(PRACTICUM_MODULES.length, 5);
+  assert.ok(PRACTICE_PERSON_SEEDS.every((p) => p.nik.length === 16));
+  const validSeeds = PRACTICE_PERSON_SEEDS.filter((p) => !('padan' in p) || p.padan !== false);
+  assert.ok(validSeeds.every((p) => 'npwp16' in p && p.npwp16 === p.nik && 'gajiBulanan' in p && p.gajiBulanan > 0));
 });

@@ -8,6 +8,7 @@ import { canDraftInvoice, canSignInvoice, explainDenied } from '@/lib/auth/acces
 import { computeInvoiceItem, EFAKTUR_TRANSACTION_CODES, summarizeInvoiceItems } from '@/lib/domain/efaktur';
 import { downloadTaxInvoicePdf } from '@/lib/domain/taxPdf';
 import { SignDialog } from '@/components/ui/SignDialog';
+import { PracticumGuide } from '@/components/ui/PracticumGuide';
 import type {
   CertificateProvider,
   TaxInvoiceDoc,
@@ -502,6 +503,7 @@ export default function EFakturPage() {
       </aside>
 
       <section className="min-w-0 space-y-4 rounded-card bg-white p-4 shadow-card">
+        <PracticumGuide moduleId="modul-5" />
         {notice && (
           <p className="rounded-md border border-brand-200 bg-brand-50 px-3 py-2 text-[13px] text-brand-800">
             {notice}

@@ -67,6 +67,8 @@ export interface Person {
   nip?: string;
   /** Golongan (Class/Rank) PNS, mis. 'IIIa' — dipakai khusus BPA2. */
   golongan?: string;
+  /** Gaji pokok / penghasilan bruto bulanan untuk konsistensi simulasi praktikum. */
+  gajiBulanan?: number;
   /** NPWP Badan tempat pegawai ini bekerja, untuk konteks/validasi. */
   employerTin?: string;
 }

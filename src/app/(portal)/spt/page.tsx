@@ -11,6 +11,7 @@ import { buildOp1770Summary } from '@/lib/domain/op1770';
 import { buildBadan1771Summary } from '@/lib/domain/badan1771';
 import { printAsPdf } from '@/lib/storage/csv';
 import { downloadUnderOverPaymentPdf } from '@/lib/domain/taxPdf';
+import { PracticumGuide } from '@/components/ui/PracticumGuide';
 import { Download, Eye, FileCheck2, FileText, Pencil, Trash2 } from 'lucide-react';
 
 /**
@@ -241,7 +242,8 @@ export default function SptListPage() {
         ))}
       </aside>
 
-      <section className="min-w-0 rounded-card bg-white p-4 shadow-card">
+      <section className="min-w-0 space-y-4 rounded-card bg-white p-4 shadow-card">
+        <PracticumGuide moduleId={isMainAccount ? 'modul-2' : 'modul-3'} />
         <div className="flex items-center gap-2">
           <h1 className="font-semibold">{SIDEBAR.find((s) => s.key === status)!.label}</h1>
           {status === 'KONSEP' && (

@@ -5,6 +5,7 @@ import { Eye, EyeOff, Copy, Check, KeyRound } from 'lucide-react';
 import { useDb } from '@/lib/storage/useDb';
 import { addAuditEvent, DEFAULT_DJP_PASSPHRASE, getSigningCredential, setSigningCredential } from '@/lib/storage/db';
 import { emptyMainAccountProfile, type CertificateProvider, type SigningCredential } from '@/lib/domain/types';
+import { PracticumGuide } from '@/components/ui/PracticumGuide';
 
 /**
  * Permohonan Kode Otorisasi/Sertifikat Digital, mengikuti slide 17-22.
@@ -354,6 +355,9 @@ export default function SertifikatDigitalPage() {
 
   return (
     <section className="rounded-card bg-white p-5 shadow-card">
+      <div className="mb-4">
+        <PracticumGuide moduleId="modul-1" />
+      </div>
       <h1 className="text-lg font-semibold">Permintaan Sertifikat Digital</h1>
 
       <div className="mt-4 space-y-4">
